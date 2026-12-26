@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ChangesPanel from './components/ChangesPanel.vue'
 import SchemaCanvas from './components/SchemaCanvas.vue'
 import SearchDialog from './components/SearchDialog.vue'
 import SidePanel from './components/SidePanel.vue'
+import { diffSchemas } from './lib/diff'
 import { matchesFilter, visibleGraph } from './lib/graph'
 import { focusLayout } from './lib/focus'
 import { columnRows, layoutGraph, type Layout } from './lib/layout'
@@ -23,6 +25,13 @@ const query = ref('')
 const highlightColumn = ref('')
 const hiddenGroups = ref<Set<string>>(new Set())
 const selected = ref<string | null>(null)
+
+// The version to compare with: from git through the dev server's DBML_BASE, or a picked file.
+const base = ref<{ schema: Schema; name: string } | null>(null)
+const baseProblem = ref('')
+const showChanges = ref(true)
+const diff = computed(() => (schema.value && base.value ? diffSchemas(base.value.schema, schema.value) : null))
+const changeCount = computed(() => (diff.value ? diff.value.tables.length + diff.value.enums.length : 0))
 
 const tableNamed = (name: string | null) => schema.value?.tables.find((t) => t.name === name) ?? null
 
@@ -46,24 +55,54 @@ function load(source: string, name: string) {
   hiddenGroups.value = new Set([...hiddenGroups.value].filter((g) => result.schema.groups.includes(g)))
 }
 
+function loadBase(source: string, name: string) {
+  const result = parseDbml(source)
+  if ('errors' in result) {
+    const e = result.errors[0]
+    baseProblem.value = `${name} did not load${e.line ? `, line ${e.line}` : ''}: ${e.message}`
+    return
+  }
+  baseProblem.value = ''
+  base.value = { schema: result.schema, name }
+  showChanges.value = true
+}
+async function loadBaseFromDevServer() {
+  const res = await fetch(`${root}__dbml-base`)
+  // Only the dev server sets this header. A published page answers with its own 404.
+  const from = res.headers.get('X-Dbml-Base')
+  if (!from) return
+  if (res.ok) loadBase(await res.text(), `${from} (${res.headers.get('X-Dbml-Base-Commit')})`)
+  else baseProblem.value = await res.text()
+}
+async function openBase(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (file && file.size <= MAX_FILE_BYTES) loadBase(await file.text(), file.name)
+  input.value = ''
+}
+function clearBase() {
+  base.value = null
+  baseProblem.value = ''
+}
+
 // Three places a schema can come from, tried in order: the dev server's DBML_FILE, a
 // schema.dbml published next to the page, then a file the user opens or drops.
-const base = import.meta.env.BASE_URL
+const root = import.meta.env.BASE_URL
 async function loadFromDevServer(): Promise<boolean> {
-  const res = await fetch(`${base}__dbml`)
+  const res = await fetch(`${root}__dbml`)
   if (!res.ok) return false
   load(await res.text(), res.headers.get('X-Dbml-File') ?? 'DBML_FILE')
   return true
 }
 async function loadPublished(): Promise<boolean> {
-  const res = await fetch(`${base}schema.dbml`, { cache: 'no-cache' })
+  const res = await fetch(`${root}schema.dbml`, { cache: 'no-cache' })
   // A dev server answers a missing file with the app's index page, not a 404.
   if (!res.ok || res.headers.get('content-type')?.includes('text/html')) return false
   load(await res.text(), 'schema.dbml')
   return true
 }
 async function loadSample() {
-  const res = await fetch(`${base}sample.dbml`)
+  const res = await fetch(`${root}sample.dbml`)
   load(await res.text(), 'sample.dbml')
 }
 async function loadFile(file: File) {
@@ -96,8 +135,14 @@ onMounted(async () => {
   window.addEventListener('popstate', onHistory)
   // With no file from the dev server or beside the page, the empty state asks for one
   // rather than drawing a sample that could pass for real data.
-  if (!(await loadFromDevServer())) await loadPublished()
-  if (import.meta.hot) import.meta.hot.on('dbml:changed', loadFromDevServer)
+  if (await loadFromDevServer()) await loadBaseFromDevServer()
+  else await loadPublished()
+  if (import.meta.hot)
+    import.meta.hot.on('dbml:changed', async () => {
+      await loadFromDevServer()
+      // Without DBML_BASE this does nothing, so a base that was picked by hand stays.
+      await loadBaseFromDevServer()
+    })
 })
 onBeforeUnmount(() => {
   narrowQuery.removeEventListener('change', onNarrow)
@@ -177,6 +222,11 @@ const searching = ref(false)
 function pick(name: string) {
   if (focus.value) moveTo(name)
   else selected.value = name
+}
+// On a narrow screen the list covers the diagram, so it closes when a table is picked.
+function goFromSheet(name: string) {
+  showChanges.value = false
+  moveTo(name)
 }
 // Moving to a table, or back out to the whole schema, adds a browser history entry.
 let addEntry = false
@@ -317,6 +367,14 @@ const highlightCount = computed(() => {
         </label>
         <button v-if="focus" class="chip" :aria-label="`Clear focus on ${focus}`" @click="moveTo(null)">focus: {{ focus }} <span aria-hidden="true">×</span></button>
         <button class="btn" title="Fit the diagram to the window (F)" @click="canvas?.fit()">Fit</button>
+        <template v-if="base">
+          <button class="btn" :aria-pressed="showChanges" title="Show or hide the list of changes" @click="showChanges = !showChanges">Changes ({{ changeCount }})</button>
+          <button class="chip" :aria-label="`Stop comparing with ${base.name}`" @click="clearBase">compared with {{ base.name }} <span aria-hidden="true">×</span></button>
+        </template>
+        <label v-else class="btn file" title="Pick an older version of the schema file to see what changed">
+          Compare with…
+          <input class="sr-only" type="file" accept=".dbml,.txt" @change="openBase" />
+        </label>
         <span class="status" aria-live="polite">{{ status }}</span>
       </div>
     </header>
@@ -346,8 +404,14 @@ const highlightCount = computed(() => {
       </ul>
     </div>
 
-    <main v-if="schema" class="main" :class="{ narrow: isNarrow }">
+    <div v-if="baseProblem" class="errors" role="alert">
+      <p><strong>Nothing to compare with.</strong> {{ baseProblem }} Use <strong>Compare with…</strong> to pick a file.</p>
+    </div>
+
+    <main v-if="schema" class="main" :class="{ narrow: isNarrow, comparing: diff && showChanges && !isNarrow }">
+      <ChangesPanel v-if="diff && showChanges && !isNarrow" :diff="diff" :base="base!.name" :drawer="false" @go="moveTo" @close="showChanges = false" />
       <div class="canvas-wrap">
+        <ChangesPanel v-if="diff && showChanges && isNarrow && !selectedTable" :diff="diff" :base="base!.name" drawer @go="goFromSheet" @close="showChanges = false" />
         <SchemaCanvas
           ref="canvas"
           :layout="layout"
@@ -393,7 +457,7 @@ const highlightCount = computed(() => {
 <style scoped>
 .app {
   display: grid;
-  grid-template-rows: auto auto auto 1fr;
+  grid-template-rows: auto auto auto auto 1fr;
   height: 100vh;
 }
 .bar {
@@ -528,6 +592,11 @@ kbd {
 .btn:hover {
   background: var(--bg);
 }
+.btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+}
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -601,10 +670,13 @@ kbd {
 .main {
   /* Pinned to the 1fr row: the groups and errors rows are conditional, so without this
      the canvas would slide up into an auto row and take only its content's height. */
-  grid-row: 4;
+  grid-row: 5;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 34%);
   min-height: 0;
+}
+.main.comparing {
+  grid-template-columns: minmax(260px, 22%) minmax(0, 1fr) minmax(300px, 30%);
 }
 .main.narrow {
   grid-template-columns: minmax(0, 1fr);

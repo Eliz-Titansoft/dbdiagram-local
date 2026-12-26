@@ -12,6 +12,10 @@ export interface Column {
 }
 
 export interface Index {
+  // Empty when the file gives none.
+  name: string
+  // The index method, such as btree or gin. Empty when the file gives none.
+  type: string
   columns: string[]
   unique: boolean
   pk: boolean
@@ -128,6 +132,8 @@ export function parseDbml(source: string): { schema: Schema } | { errors: ParseE
           note: text(f.note),
         })),
         indexes: t.indexes.map((i) => ({
+          name: i.name ?? '',
+          type: i.type ?? '',
           columns: i.columns.map((c) => String(c.value)),
           unique: !!i.unique,
           pk: !!i.pk,

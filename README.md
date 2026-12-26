@@ -32,6 +32,27 @@ The page reloads the schema whenever the file is saved, so you can keep it open 
 
 Without `DBML_FILE` the page opens empty and asks for a file. Use **Open file**, or drop a `.dbml` or `.txt` file anywhere on the page. **Try the sample schema** loads a small bundled example if you only want to see the viewer work.
 
+## Compare two versions
+
+To see what a branch changes in the schema, give the dev server a base to compare with:
+
+```bash
+# Git Bash, macOS, Linux
+DBML_FILE=../midas/architecture/db-schema.generated.dbml DBML_BASE=origin/main npm run dev
+
+# PowerShell
+$env:DBML_FILE = "..\midas\architecture\db-schema.generated.dbml"; $env:DBML_BASE = "origin/main"; npm run dev
+```
+
+A **Changes** list opens on the left. It has every table, column, index, check, link and enum that was added (`+`), removed (`−`) or changed (`~`, with the old and the new value). Click a table name to focus on it.
+
+- `DBML_BASE` is a branch, a tag or a commit. The viewer runs git in the folder of `DBML_FILE` and reads the file as it was where your branch left the base, the way a pull request compares. It needs no URL and no network, and it never fetches.
+- The new side is the file on disk, so changes you have not committed are included.
+- **Compare with…** takes the older file by hand. Use it when git has no base, and on the hosted copy.
+- Order is ignored: a column that only moved is not a change.
+- The file cannot tell a rename from a drop and an add. When one column goes and one of the same type arrives, both show with "renamed?". Check the migration.
+- SQL inside triggers and views is not compared. Read the migration for that.
+
 ## Using the viewer
 
 - **Click** a table, or Tab to it and press Enter, to read its columns, notes, indexes, check constraints and references in the side panel. Links in the panel jump to the related table. On a card, `PK` is the primary key, `U` is unique and `!` is not null. Hover a column to read the same in words. Below about 900px the panel opens as a sheet over the diagram.
@@ -66,12 +87,14 @@ Source layout:
 | `src/lib/checks.ts` | Check constraints made readable |
 | `src/lib/layout.ts` | The ELK layout call and card sizing |
 | `src/lib/focus.ts` | The three-column layout of a one-hop focus |
+| `src/lib/diff.ts` | The comparison of two schemas |
+| `src/components/ChangesPanel.vue` | The list of changes |
 | `src/lib/search.ts` | The Ctrl+K search over tables, columns and enum values |
 | `src/components/SearchDialog.vue` | The search box and its results |
 | `src/components/SchemaCanvas.vue` | The SVG drawing, pan and zoom |
 | `src/components/SidePanel.vue` | Table detail |
 | `src/App.vue` | Loading, view state, the header controls |
-| `vite.config.ts` | The `DBML_FILE` dev-server plugin |
+| `vite.config.ts` | The `DBML_FILE` and `DBML_BASE` dev-server plugin |
 
 ## Hosted copy on GitHub Pages
 
