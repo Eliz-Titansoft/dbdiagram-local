@@ -1,10 +1,10 @@
-import type { Ref, Schema, Table } from './schema'
+import type { Ref, RefEnd, Schema, Table } from './schema'
 
 // A ref is an audit link when it points at a user table from a column that records who
 // acted: created_by, updated_by, cancelled_by and the like. Nearly every table carries
 // two or three of these, so drawing them turns the diagram into a star around users.
 export function isAuditRef(ref: Ref): boolean {
-  const side = (end: Ref['from'] | Ref['to'], other: Ref['from'] | Ref['to']) =>
+  const side = (end: RefEnd, other: RefEnd) =>
     /^users?$/.test(other.table) && end.columns.every((c) => /_by$/.test(c))
   return side(ref.from, ref.to) || side(ref.to, ref.from)
 }
@@ -58,16 +58,18 @@ function neighbourhood(start: string, hops: number, refs: Ref[]): Set<string> {
 
 // The parser puts the referenced table at the from end of every ref: from is the parent
 // (one), to is the table holding the foreign key (many, or one for a one-to-one).
-const side = (r: Ref['from']['relation']) => (r === '*' ? 'many' : 'one')
+// An optional one is worth words: the child may have no parent. A many end is plain "many"
+// either way, because db2dbml writes 0..* on every link.
+const side = (end: RefEnd) => (end.many ? 'many' : end.optional ? 'zero or one' : 'one')
 
 // The cardinality in words, read from the parent to the child.
 export function relationWords(ref: Ref): string {
-  return `${side(ref.from.relation)} to ${side(ref.to.relation)}`
+  return `${side(ref.from)} to ${side(ref.to)}`
 }
 
 // The cardinality in words, read from `table`'s own end: "many to one" on the child.
 export function relationFrom(ref: Ref, table: string): string {
-  return ref.to.table === table ? `${side(ref.to.relation)} to ${side(ref.from.relation)}` : relationWords(ref)
+  return ref.to.table === table ? `${side(ref.to)} to ${side(ref.from)}` : relationWords(ref)
 }
 
 // pointsAt: the refs this table's own columns hold. referencedBy: refs other tables hold

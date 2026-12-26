@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { readableCheck } from '../lib/checks'
 import { refsOf, relationFrom } from '../lib/graph'
 import type { Schema, Table } from '../lib/schema'
 
@@ -8,6 +9,8 @@ const emit = defineEmits<{ go: [table: string]; focus: [table: string]; close: [
 
 const links = computed(() => (props.table ? refsOf(props.schema, props.table.name) : { pointsAt: [], referencedBy: [] }))
 const enumOf = (type: string) => props.schema.enums.find((e) => e.name === type) ?? null
+// Rules that change or remove the child rows, unlike restrict and no action, which refuse.
+const changesRows = (rule: string) => /^(cascade|set )/.test(rule)
 </script>
 
 <template>
@@ -52,12 +55,24 @@ const enumOf = (type: string) => props.schema.enums.find((e) => e.name === type)
         </ul>
       </template>
 
+      <template v-if="table.checks.length">
+        <h3>Checks ({{ table.checks.length }})</h3>
+        <ul class="checks">
+          <li v-for="(c, n) in table.checks" :key="n">
+            <span v-if="c.name || c.column" class="mono check-name">{{ c.name || c.column }}</span>
+            <span v-if="c.name && c.column" class="muted"> on <span class="mono">{{ c.column }}</span></span>
+            <pre class="expression" :title="c.expression">{{ readableCheck(c.expression, table.columns) }}</pre>
+          </li>
+        </ul>
+      </template>
+
       <h3>Points at ({{ links.pointsAt.length }})</h3>
       <ul class="list">
         <li v-for="r in links.pointsAt" :key="r.id">
           <span class="mono">{{ r.to.columns.join(', ') }}</span> →
           <button class="link" @click="emit('go', r.from.table)">{{ r.from.table }}</button><span class="mono muted">.{{ r.from.columns.join(', ') }}</span>
-          <span class="muted">, {{ relationFrom(r, table.name) }}</span>
+          <span class="muted">, {{ relationFrom(r, table.name) }}{{ r.onDelete ? ', ' : '' }}</span>
+          <span v-if="r.onDelete" class="rule" :class="{ strong: changesRows(r.onDelete) }">on delete {{ r.onDelete }}</span>
         </li>
       </ul>
       <h3>Referenced by ({{ links.referencedBy.length }})</h3>
@@ -65,7 +80,8 @@ const enumOf = (type: string) => props.schema.enums.find((e) => e.name === type)
         <li v-for="r in links.referencedBy" :key="r.id">
           <button class="link" @click="emit('go', r.to.table)">{{ r.to.table }}</button><span class="mono muted">.{{ r.to.columns.join(', ') }}</span>
           → <span class="mono">{{ r.from.columns.join(', ') }}</span>
-          <span class="muted">, {{ relationFrom(r, r.to.table) }}</span>
+          <span class="muted">, {{ relationFrom(r, r.to.table) }}{{ r.onDelete ? ', ' : '' }}</span>
+          <span v-if="r.onDelete" class="rule" :class="{ strong: changesRows(r.onDelete) }">on delete {{ r.onDelete }}</span>
         </li>
       </ul>
     </template>
@@ -213,6 +229,38 @@ h3 {
 .list li {
   margin: 3px 0;
   overflow-wrap: anywhere;
+}
+.checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.checks li {
+  margin: 0 0 10px;
+}
+.check-name {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.expression {
+  margin: 3px 0 0;
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border-radius: 6px;
+  font: 12px/1.45 var(--mono);
+}
+.rule {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.rule.strong {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-weight: 600;
 }
 .mono {
   font-family: var(--mono);

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { groupColour, relationWords } from '../lib/graph'
 import { CARD_PADDING, HEADER_HEIGHT, ROW_HEIGHT, isKeyColumn, type Layout } from '../lib/layout'
-import type { Column, Table } from '../lib/schema'
+import type { Column, RefEnd, Table } from '../lib/schema'
 
 const props = defineProps<{
   layout: Layout | null
@@ -103,6 +103,7 @@ const rowY = (i: number) => HEADER_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2 + CA
 const matches = (c: Column) => props.highlightColumn !== '' && c.name.toLowerCase().includes(props.highlightColumn.toLowerCase())
 const edgePath = (points: { x: number; y: number }[]) => points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join(' ')
 const touchesSelected = (e: Layout['edges'][number]) => props.selected !== null && (e.ref.from.table === props.selected || e.ref.to.table === props.selected)
+const marker = (end: RefEnd) => `url(#${end.many ? 'many' : 'one'}${end.optional ? '-optional' : ''})`
 const flags = (c: Column) => [c.pk ? 'PK' : '', c.unique ? 'U' : '', c.notNull && !c.pk ? '!' : ''].filter(Boolean).join(' ')
 const cardLabel = (t: Table) => `${t.name}, ${t.group} group, ${t.columns.length} columns. Enter selects, Shift+Enter focuses.`
 
@@ -126,14 +127,23 @@ function onCardKey(e: KeyboardEvent, name: string) {
     @pointerup="onPointerUp"
     @pointercancel="onPointerUp"
   >
-    <!-- Crow's-foot ends: a fork on a many end, a bar on a one end. auto-start-reverse points
-         the start marker back at its own table, so one definition serves both ends. -->
+    <!-- Crow's-foot ends: a fork on a many end, a bar on a one end, plus a circle where the end is
+         optional. auto-start-reverse points the start marker back at its own table, so one
+         definition serves both ends. -->
     <defs>
       <marker id="many" viewBox="0 0 14 14" refX="14" refY="7" markerWidth="12" markerHeight="12" orient="auto-start-reverse">
         <path d="M0 7 L14 1 M0 7 L14 7 M0 7 L14 13" fill="none" stroke="context-stroke" stroke-width="1.4" />
       </marker>
       <marker id="one" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="12" markerHeight="12" orient="auto-start-reverse">
         <path d="M8 1 L8 13" fill="none" stroke="context-stroke" stroke-width="1.6" />
+      </marker>
+      <marker id="many-optional" viewBox="0 0 22 14" refX="22" refY="7" markerWidth="18.86" markerHeight="12" orient="auto-start-reverse">
+        <path d="M8 7 L22 1 M8 7 L22 7 M8 7 L22 13" fill="none" stroke="context-stroke" stroke-width="1.4" />
+        <circle cx="4.5" cy="7" r="3.5" class="optional" stroke="context-stroke" stroke-width="1.4" />
+      </marker>
+      <marker id="one-optional" viewBox="0 0 22 14" refX="19" refY="7" markerWidth="18.86" markerHeight="12" orient="auto-start-reverse">
+        <path d="M16 1 L16 13" fill="none" stroke="context-stroke" stroke-width="1.6" />
+        <circle cx="9" cy="7" r="3.5" class="optional" stroke="context-stroke" stroke-width="1.4" />
       </marker>
     </defs>
     <g :transform="transform">
@@ -144,10 +154,10 @@ function onCardKey(e: KeyboardEvent, name: string) {
           :d="edgePath(e.points)"
           class="edge"
           :class="{ hot: touchesSelected(e), dim: selected !== null && !touchesSelected(e) }"
-          :marker-start="e.ref.from.relation === '*' ? 'url(#many)' : 'url(#one)'"
-          :marker-end="e.ref.to.relation === '*' ? 'url(#many)' : 'url(#one)'"
+          :marker-start="marker(e.ref.from)"
+          :marker-end="marker(e.ref.to)"
         >
-          <title>{{ e.ref.from.table }}.{{ e.ref.from.columns.join(', ') }} to {{ e.ref.to.table }}.{{ e.ref.to.columns.join(', ') }}: {{ relationWords(e.ref) }}</title>
+          <title>{{ e.ref.from.table }}.{{ e.ref.from.columns.join(', ') }} to {{ e.ref.to.table }}.{{ e.ref.to.columns.join(', ') }}: {{ relationWords(e.ref) }}{{ e.ref.onDelete ? `, on delete ${e.ref.onDelete}` : '' }}</title>
         </path>
         <g
           v-for="n in layout.nodes"
@@ -199,6 +209,9 @@ function onCardKey(e: KeyboardEvent, name: string) {
   fill: none;
   stroke: var(--edge);
   stroke-width: 1.3;
+}
+.optional {
+  fill: var(--bg);
 }
 .edge.hot {
   stroke: var(--accent);

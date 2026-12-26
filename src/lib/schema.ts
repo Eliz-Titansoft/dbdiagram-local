@@ -18,20 +18,40 @@ export interface Index {
   note: string
 }
 
+export interface Check {
+  name: string
+  // The column the rule is written on, or null for a rule on the whole table.
+  column: string | null
+  expression: string
+}
+
 export interface Table {
   name: string
   group: string
   columns: Column[]
   indexes: Index[]
+  checks: Check[]
   note: string
 }
 
-export type Relation = '1' | '*' | '-'
+// The cardinalities the parser writes on a ref's endpoints. A handwritten file usually
+// gives 1 and *, a db2dbml file 1, 0..1 and 0..*.
+export type Relation = `${number}` | '*' | `${number}..${number | '*'}`
+
+export interface RefEnd {
+  table: string
+  columns: string[]
+  many: boolean
+  // True only when the file says the end may be empty (0..1 or 0..*).
+  optional: boolean
+}
 
 export interface Ref {
   id: string
-  from: { table: string; columns: string[]; relation: Relation }
-  to: { table: string; columns: string[]; relation: Relation }
+  from: RefEnd
+  to: RefEnd
+  // In lower case, such as cascade or set null. Null when the file gives no rule.
+  onDelete: string | null
 }
 
 export interface EnumDef {
@@ -53,6 +73,11 @@ export interface ParseError {
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : v && typeof v === 'object' && 'value' in v ? String((v as { value: unknown }).value ?? '') : '')
+
+function refEnd(e: { tableName: string; fieldNames: string[]; relation: Relation }): RefEnd {
+  const most = e.relation.split('..').pop()
+  return { table: e.tableName, columns: e.fieldNames, many: most !== '1', optional: e.relation.startsWith('0..') }
+}
 
 // Tables without a TableGroup are grouped by the first word of their name, in the
 // singular: orders, order_fix_allocations and order_excess_settlements then sit together.
@@ -108,6 +133,10 @@ export function parseDbml(source: string): { schema: Schema } | { errors: ParseE
           pk: !!i.pk,
           note: text(i.note),
         })),
+        checks: [
+          ...t.checks.map((c) => ({ name: c.name ?? '', column: null, expression: c.expression })),
+          ...t.fields.flatMap((f) => f.checks.map((c) => ({ name: c.name ?? '', column: f.name, expression: c.expression }))),
+        ],
       })
     }
     for (const r of s.refs) {
@@ -115,8 +144,9 @@ export function parseDbml(source: string): { schema: Schema } | { errors: ParseE
       if (!a || !b) continue
       refs.push({
         id: `${a.tableName}.${a.fieldNames.join('+')}->${b.tableName}.${b.fieldNames.join('+')}`,
-        from: { table: a.tableName, columns: a.fieldNames, relation: a.relation as Relation },
-        to: { table: b.tableName, columns: b.fieldNames, relation: b.relation as Relation },
+        from: refEnd(a),
+        to: refEnd(b),
+        onDelete: r.onDelete ? String(r.onDelete).toLowerCase() : null,
       })
     }
     for (const e of s.enums) {
