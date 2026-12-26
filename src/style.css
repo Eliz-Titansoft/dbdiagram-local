@@ -17,6 +17,9 @@
   --added: #166534;
   --removed: #b42318;
   --changed: #92400e;
+  --added-soft: #e1f3e5;
+  --removed-soft: #fde7e5;
+  --changed-soft: #fbefd3;
   --shadow: 0 1px 2px rgb(33 31 28 / 0.06), 0 8px 24px -8px rgb(33 31 28 / 0.18);
   --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace;
@@ -46,6 +49,9 @@
     --added: #86efac;
     --removed: #fca5a5;
     --changed: #fcd34d;
+    --added-soft: #12301c;
+    --removed-soft: #401c1c;
+    --changed-soft: #3a2c0a;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.45), 0 8px 24px -8px rgb(0 0 0 / 0.5);
   }
 }

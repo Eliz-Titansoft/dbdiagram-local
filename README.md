@@ -44,7 +44,14 @@ DBML_FILE=../midas/architecture/db-schema.generated.dbml DBML_BASE=origin/main n
 $env:DBML_FILE = "..\midas\architecture\db-schema.generated.dbml"; $env:DBML_BASE = "origin/main"; npm run dev
 ```
 
-A **Changes** list opens on the left. It has every table, column, index, check, link and enum that was added (`+`), removed (`−`) or changed (`~`, with the old and the new value). Click a table name to focus on it.
+A **Changes** list opens on the left. It has every table, column, index, check, link and enum that was added (`+`), removed (`−`) or changed (`~`, with the old and the new value). **List** in the header hides it.
+
+The diagram carries the same marks, in green, red and amber. A removed table, column or link is still drawn, struck through or dashed.
+
+- **Changes only** draws the tables that changed and the links that changed, plus the table at the other end of each of those links. A changed table shows its changed columns and counts the rest. This is the view the page opens on.
+- **Whole schema** draws every table and fades the ones that did not change.
+- Click a table name in the list to focus on it. The focused table shows every column, with the removed ones in their old place and `old → new` on a changed type. The side panel starts with that table's changes.
+- **keys only** never hides a column that changed.
 
 - `DBML_BASE` is a branch, a tag or a commit. The viewer runs git in the folder of `DBML_FILE` and reads the file as it was where your branch left the base, the way a pull request compares. It needs no URL and no network, and it never fetches.
 - The new side is the file on disk, so changes you have not committed are included.
@@ -64,7 +71,7 @@ A **Changes** list opens on the left. It has every table, column, index, check, 
 - **keys only** draws each table with only its primary key and `*_id` columns, which keeps a wide schema readable.
 - **Filter tables** keeps the tables whose name or column name contains the text. **Highlight column** marks matching columns on every table, which is the quick way to see where a column such as `customer_id` travels.
 - The **group** chips under the header work like mute and solo on a mixer. Click a chip to hide that group, click again to show it. Double-click, or Alt+click, to show only that group; a plain click on another chip then adds it. **All** brings every group back. Groups come from `TableGroup` blocks in the DBML. Without them, tables are grouped by the first word of their name.
-- The focus, hops, audit, keys-only, hidden-group, filter and selected-table settings are kept in the URL, so a link opens the same view for someone else.
+- The focus, hops, audit, keys-only, hidden-group, filter, selected-table and whole-schema settings are kept in the URL, so a link opens the same view for someone else.
 - Links carry crow's-foot ends: a fork on a many end, a bar on a one end, and a circle where the file marks that end optional (`0..1` or `0..*`). So many-to-one is a fork at the child and a bar at the parent, one-to-one has a bar at both ends, many-to-many a fork at both. Hover a link, or read the panel's reference lists, for the same in words. "Zero or one" means the child can have no parent.
 - **Delete rules** follow the cardinality in the same two places when the file gives them. `cascade` and `set null` stand out in the panel, because they change other rows.
 - **Checks** in the panel lists the table's check constraints, then the ones written on a column. Casts that PostgreSQL adds for itself, such as `'Paid'::text`, are left out. Hover a check for the raw text.
@@ -87,8 +94,9 @@ Source layout:
 | `src/lib/checks.ts` | Check constraints made readable |
 | `src/lib/layout.ts` | The ELK layout call and card sizing |
 | `src/lib/focus.ts` | The three-column layout of a one-hop focus |
-| `src/lib/diff.ts` | The comparison of two schemas |
+| `src/lib/diff.ts` | The comparison of two schemas, and the two merged into one for the diagram |
 | `src/components/ChangesPanel.vue` | The list of changes |
+| `src/components/TableChanges.vue` | One table's changes, for the list and the side panel |
 | `src/lib/search.ts` | The Ctrl+K search over tables, columns and enum values |
 | `src/components/SearchDialog.vue` | The search box and its results |
 | `src/components/SchemaCanvas.vue` | The SVG drawing, pan and zoom |

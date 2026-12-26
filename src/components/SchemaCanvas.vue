@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { SIGN, WORD, type ItemChange, type Marks } from '../lib/diff'
 import { groupColour, relationWords } from '../lib/graph'
 import { HEADER_HEIGHT, ROW_HEIGHT, rowCentre, type CardRow, type Layout } from '../lib/layout'
 import type { Column, Ref, RefEnd, Table } from '../lib/schema'
@@ -13,6 +14,10 @@ const props = defineProps<{
   // Changes when the set of shown tables, the focus or the hops change. The canvas refits only then, so a
   // toggle that redraws the same tables keeps the user's zoom and pan.
   fitKey: string
+  // The changes to mark when two versions are compared.
+  marks: Marks | null
+  // Fades the tables and links that did not change.
+  fade: boolean
 }>()
 const emit = defineEmits<{ select: [table: string]; focus: [table: string] }>()
 
@@ -113,19 +118,25 @@ const hovered = ref<Ref | null>(null)
 const onHoveredLink = (table: string, column: string) =>
   hovered.value !== null && [hovered.value.from, hovered.value.to].some((end) => end.table === table && end.columns.includes(column))
 const selfRefAt = (table: string, column: string) => props.layout?.selfRefs.find((r) => r.to.table === table && r.to.columns[0] === column)
+const tableKind = (t: Table) => props.marks?.tables.get(t.name)?.kind ?? null
+const columnMark = (t: Table, r: CardRow) => (r.column ? (props.marks?.columns.get(`${t.name}.${r.column.name}`) ?? null) : null)
+const linkKind = (r: Ref) => props.marks?.links.get(r.id)?.kind ?? null
+const changeWords = (m: ItemChange) => (m.kind === 'changed' ? `Changed: ${m.fields.map((f) => `${f.field} ${f.before || 'none'} → ${f.after || 'none'}`).join(', ')}` : WORD[m.kind])
+const nameX = computed(() => (props.marks ? 18 : 12))
 const linkTitle = (r: Ref) =>
-  `${r.from.table}.${r.from.columns.join(', ')} to ${r.to.table}.${r.to.columns.join(', ')}: ${relationWords(r)}${r.onDelete ? `, on delete ${r.onDelete}` : ''}`
+  `${linkKind(r) ? `${WORD[linkKind(r)!]}: ` : ''}${r.from.table}.${r.from.columns.join(', ')} to ${r.to.table}.${r.to.columns.join(', ')}: ${relationWords(r)}${r.onDelete ? `, on delete ${r.onDelete}` : ''}`
 const marker = (end: RefEnd) => `url(#${end.many ? 'many' : 'one'}${end.optional ? '-optional' : ''})`
 const flags = (c: Column) => [c.pk ? 'PK' : '', c.unique ? 'U' : '', c.notNull && !c.pk ? '!' : ''].filter(Boolean).join(' ')
 // A row holds about 38 characters at 12px. The name keeps its room and the type gives way.
 const ROW_CHARACTERS = 38
-function typeText(r: CardRow): string {
+function typeText(r: CardRow, mark: ItemChange | null): string {
   if (!r.column) return ''
-  const text = [flags(r.column), r.column.type].filter(Boolean).join(' ')
-  const room = ROW_CHARACTERS - r.label.length - 2
+  const was = mark?.fields.find((f) => f.field === 'type')
+  const text = [flags(r.column), was ? `${was.before} → ${was.after}` : r.column.type].filter(Boolean).join(' ')
+  const room = ROW_CHARACTERS - (props.marks ? 1 : 0) - r.label.length - 2
   return text.length <= room ? text : `${text.slice(0, Math.max(0, room - 1))}…`
 }
-const cardLabel = (t: Table) => `${t.name}, ${t.group} group, ${t.columns.length} columns. ${props.focusRoot ? 'Enter moves here.' : 'Enter selects, Shift+Enter focuses.'}`
+const cardLabel = (t: Table) => `${tableKind(t) ? `${WORD[tableKind(t)!]}: ` : ''}${t.name}, ${t.group} group, ${t.columns.length} columns. ${props.focusRoot ? 'Enter moves here.' : 'Enter selects, Shift+Enter focuses.'}`
 const columnWords = (c: Column) => [`${c.name}: ${c.type}`, c.pk ? 'primary key' : '', c.unique ? 'unique' : '', c.notNull && !c.pk ? 'not null' : ''].filter(Boolean).join(', ')
 
 // With a table in focus the first click already moves, and puts another card under the
@@ -184,7 +195,7 @@ function onCardKey(e: KeyboardEvent, name: string) {
           <path
             :d="edgePath(e.points)"
             class="edge"
-            :class="{ hot: touchesPicked(e) || hovered === e.ref, dim: picked !== null && !touchesPicked(e) && hovered !== e.ref }"
+            :class="[linkKind(e.ref), { hot: touchesPicked(e) || hovered === e.ref, dim: (picked !== null && !touchesPicked(e) && hovered !== e.ref) || (fade && !linkKind(e.ref) && hovered !== e.ref) }]"
             :marker-start="marker(e.ref.from)"
             :marker-end="marker(e.ref.to)"
           />
@@ -198,7 +209,7 @@ function onCardKey(e: KeyboardEvent, name: string) {
           :key="n.table.name"
           :transform="`translate(${n.x} ${n.y})`"
           class="card"
-          :class="{ selected: n.table.name === selected, root: n.table.name === focusRoot }"
+          :class="[tableKind(n.table), { selected: n.table.name === selected, root: n.table.name === focusRoot, faded: fade && !tableKind(n.table) }]"
           :data-card="n.table.name"
           tabindex="0"
           role="button"
@@ -211,20 +222,23 @@ function onCardKey(e: KeyboardEvent, name: string) {
           <rect :width="n.width" :height="n.height" rx="6" class="card-bg" />
           <rect :width="n.width" :height="HEADER_HEIGHT" rx="6" :fill="colour(n.table)" />
           <rect v-if="n.rows.length" :y="HEADER_HEIGHT - 6" :width="n.width" height="6" :fill="colour(n.table)" />
-          <text :x="12" :y="21" class="card-title">{{ n.table.name }}</text>
+          <text :x="12" :y="21" class="card-title">{{ tableKind(n.table) ? `${SIGN[tableKind(n.table)!]} ` : '' }}{{ n.table.name }}</text>
           <text :x="12" :y="39" class="card-group">{{ n.table.group }}</text>
+          <rect v-if="tableKind(n.table)" y="0" width="5" :height="n.height" class="card-bar" :class="tableKind(n.table)!" />
           <g v-if="n.table.name === focusRoot" :transform="`translate(${n.width - 60} 12)`">
             <rect width="48" height="20" rx="10" class="badge-bg" />
             <text x="24" y="14" text-anchor="middle" class="badge">focus</text>
           </g>
           <g v-for="(r, i) in n.rows" :key="i">
-            <title v-if="r.column">{{ columnWords(r.column) }}</title>
+            <title v-if="r.column">{{ columnWords(r.column) }}{{ columnMark(n.table, r) ? `. ${changeWords(columnMark(n.table, r)!)}` : '' }}</title>
             <rect v-if="matches(r.label)" :y="rowCentre(i) - ROW_HEIGHT / 2" :width="n.width" :height="ROW_HEIGHT" class="row-hit" />
             <rect v-else-if="r.column && onHoveredLink(n.table.name, r.column.name)" :y="rowCentre(i) - ROW_HEIGHT / 2" :width="n.width" :height="ROW_HEIGHT" class="row-link" />
-            <text :x="12" :y="rowCentre(i) + 4" class="col-name" :class="{ pk: r.column?.pk }">
+            <rect v-else-if="columnMark(n.table, r)" :y="rowCentre(i) - ROW_HEIGHT / 2" :width="n.width" :height="ROW_HEIGHT" class="row-mark" :class="columnMark(n.table, r)!.kind" />
+            <text v-if="columnMark(n.table, r)" x="6" :y="rowCentre(i) + 4" class="row-sign" :class="columnMark(n.table, r)!.kind">{{ SIGN[columnMark(n.table, r)!.kind] }}</text>
+            <text :x="nameX" :y="rowCentre(i) + 4" class="col-name" :class="{ pk: r.column?.pk, aside: r.aside, gone: columnMark(n.table, r)?.kind === 'removed' }">
               {{ r.label }}<tspan v-if="r.column && selfRefAt(n.table.name, r.column.name)" class="self">&#160;↺<title>{{ linkTitle(selfRefAt(n.table.name, r.column.name)!) }}</title></tspan>
             </text>
-            <text v-if="r.column" :x="n.width - 12" :y="rowCentre(i) + 4" class="col-type" text-anchor="end">{{ typeText(r) }}</text>
+            <text v-if="r.column" :x="n.width - 12" :y="rowCentre(i) + 4" class="col-type" text-anchor="end">{{ typeText(r, columnMark(n.table, r)) }}</text>
           </g>
         </g>
       </template>
@@ -264,8 +278,55 @@ function onCardKey(e: KeyboardEvent, name: string) {
   stroke: var(--accent);
   stroke-width: 2.2;
 }
+.edge.added {
+  stroke: var(--added);
+  stroke-width: 2;
+}
+.edge.removed {
+  stroke: var(--removed);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+.edge.changed {
+  stroke: var(--changed);
+  stroke-width: 2;
+}
 .edge.dim {
   opacity: 0.25;
+}
+.card.faded {
+  opacity: 0.35;
+}
+.card-bar.added,
+.row-sign.added {
+  fill: var(--added);
+}
+.card-bar.removed,
+.row-sign.removed {
+  fill: var(--removed);
+}
+.card-bar.changed,
+.row-sign.changed {
+  fill: var(--changed);
+}
+.row-mark.added {
+  fill: var(--added-soft);
+}
+.row-mark.removed {
+  fill: var(--removed-soft);
+}
+.row-mark.changed {
+  fill: var(--changed-soft);
+}
+.row-sign {
+  font: 700 12px/1 var(--mono);
+}
+.col-name.gone {
+  text-decoration: line-through;
+}
+.col-name.aside {
+  fill: var(--muted);
+  font-style: italic;
 }
 .card {
   cursor: pointer;

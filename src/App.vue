@@ -4,7 +4,7 @@ import ChangesPanel from './components/ChangesPanel.vue'
 import SchemaCanvas from './components/SchemaCanvas.vue'
 import SearchDialog from './components/SearchDialog.vue'
 import SidePanel from './components/SidePanel.vue'
-import { diffSchemas } from './lib/diff'
+import { changeRows, changedPart, diffSchemas, mergeSchemas } from './lib/diff'
 import { matchesFilter, visibleGraph } from './lib/graph'
 import { focusLayout } from './lib/focus'
 import { columnRows, layoutGraph, type Layout } from './lib/layout'
@@ -31,9 +31,16 @@ const base = ref<{ schema: Schema; name: string } | null>(null)
 const baseProblem = ref('')
 const showChanges = ref(true)
 const diff = computed(() => (schema.value && base.value ? diffSchemas(base.value.schema, schema.value) : null))
+// With a base, the page works on the two files merged, so a removed table can be drawn too.
+const merged = computed(() => (schema.value && base.value && diff.value ? mergeSchemas(base.value.schema, schema.value, diff.value) : null))
+const view = computed(() => merged.value?.schema ?? schema.value)
+const marks = computed(() => merged.value?.marks ?? null)
+// While comparing: draw only what changed, or the whole schema with the changes marked.
+const mode = ref<'changes' | 'all'>('changes')
+const changesOnly = computed(() => marks.value !== null && mode.value === 'changes' && !focus.value)
 const changeCount = computed(() => (diff.value ? diff.value.tables.length + diff.value.enums.length : 0))
 
-const tableNamed = (name: string | null) => schema.value?.tables.find((t) => t.name === name) ?? null
+const tableNamed = (name: string | null) => view.value?.tables.find((t) => t.name === name) ?? null
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024
 
@@ -83,6 +90,13 @@ async function openBase(e: Event) {
 function clearBase() {
   base.value = null
   baseProblem.value = ''
+  // A removed table exists only while comparing.
+  if (!tableNamed(focus.value)) moveTo(null)
+  if (!tableNamed(selected.value)) selected.value = null
+}
+function setMode(next: 'changes' | 'all') {
+  mode.value = next
+  moveTo(null)
 }
 
 // Three places a schema can come from, tried in order: the dev server's DBML_FILE, a
@@ -150,7 +164,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('popstate', onHistory)
 })
 
-const groups = computed(() => schema.value?.groups ?? [])
+const groups = computed(() => view.value?.groups ?? [])
 const shownGroups = computed(() => (hiddenGroups.value.size ? new Set(groups.value.filter((g) => !hiddenGroups.value.has(g))) : null))
 // The chips work like a mixer's mute and solo: click hides or shows one group, double-click
 // or Alt+click shows only that group, and All brings every group back. In solo, a plain
@@ -175,7 +189,7 @@ function onGroupClick(e: MouseEvent, g: string) {
 }
 
 const visible = computed(() =>
-  schema.value ? visibleGraph(schema.value, { focus: focus.value, hops: hops.value, hideAudit: hideAudit.value, groups: shownGroups.value, query: query.value }) : null,
+  view.value ? visibleGraph(changesOnly.value ? changedPart(view.value, marks.value!) : view.value, { focus: focus.value, hops: hops.value, hideAudit: hideAudit.value, groups: shownGroups.value, query: query.value }) : null,
 )
 const nothingShown = computed(() => visible.value !== null && visible.value.tables.length === 0)
 function clearNarrowing() {
@@ -187,9 +201,13 @@ function clearNarrowing() {
 // A focus with one hop has its own layout. With more hops the neighbours show only their
 // names, and without a focus every table shows its columns.
 function layoutOf({ tables, refs }: { tables: Table[]; refs: Ref[] }, keysOnly: boolean): Layout | Promise<Layout> {
+  const m = marks.value
+  if (m && changesOnly.value) return layoutGraph(tables, refs, (t) => changeRows(t, m))
+  // Keys only never hides a column that changed.
+  const keep = (t: Table) => (column: string) => m?.columns.has(`${t.name}.${column}`) ?? false
   const root = tables.find((t) => t.name === focus.value)
-  if (root && hops.value === 1) return focusLayout(root, tables, refs, keysOnly)
-  return layoutGraph(tables, refs, (t) => (root && t !== root ? [] : columnRows(t, refs, keysOnly)))
+  if (root && hops.value === 1) return focusLayout(root, tables, refs, keysOnly, keep(root))
+  return layoutGraph(tables, refs, (t) => (root && t !== root ? [] : columnRows(t, refs, keysOnly, keep(t))))
 }
 
 // Layout runs only when the shown graph changes; the canvas refits only when the table set,
@@ -211,7 +229,7 @@ watch(
   },
   { immediate: true },
 )
-const fitKey = computed(() => (visible.value ? [focus.value, hops.value, ...visible.value.tables.map((t) => t.name).sort()].join(',') : ''))
+const fitKey = computed(() => (visible.value ? [changesOnly.value, focus.value, hops.value, ...visible.value.tables.map((t) => t.name).sort()].join(',') : ''))
 
 const selectedTable = computed(() => tableNamed(selected.value))
 const canvas = ref<InstanceType<typeof SchemaCanvas> | null>(null)
@@ -290,17 +308,19 @@ function readUrl() {
   hops.value = Number(p.get('hops') ?? 1) || 1
   hideAudit.value = p.get('audit') !== '1'
   compact.value = p.get('compact') === '1'
+  mode.value = p.get('view') === 'all' ? 'all' : 'changes'
   hiddenGroups.value = new Set((p.get('hide') ?? '').split(',').filter(Boolean))
   query.value = p.get('q') ?? ''
   selected.value = p.get('sel') ?? p.get('focus')
 }
-watch([focus, hops, hideAudit, compact, hiddenGroups, query, selected], writeUrl)
+watch([focus, hops, hideAudit, compact, hiddenGroups, query, selected, mode], writeUrl)
 function writeUrl() {
   const p = new URLSearchParams()
   if (focus.value) p.set('focus', focus.value)
   if (hops.value !== 1) p.set('hops', String(hops.value))
   if (!hideAudit.value) p.set('audit', '1')
   if (compact.value) p.set('compact', '1')
+  if (mode.value === 'all') p.set('view', 'all')
   if (hiddenGroups.value.size) p.set('hide', [...hiddenGroups.value].join(','))
   if (query.value.trim()) p.set('q', query.value.trim())
   if (selected.value && selected.value !== focus.value) p.set('sel', selected.value)
@@ -313,12 +333,12 @@ function writeUrl() {
 
 // One line that says what is on screen, read aloud by screen readers as it changes.
 const status = computed(() => {
-  if (!schema.value || !visible.value) return ''
+  if (!view.value || !visible.value) return ''
   const parts: string[] = []
-  parts.push(focus.value ? `${focus.value} + ${hops.value} hop${hops.value === 1 ? '' : 's'}` : 'whole schema')
+  parts.push(focus.value ? `${focus.value} + ${hops.value} hop${hops.value === 1 ? '' : 's'}` : changesOnly.value ? 'changes only' : 'whole schema')
   if (hideAudit.value) parts.push('audit links hidden')
   if (hiddenGroups.value.size) parts.push(`${groups.value.length - hiddenGroups.value.size} of ${groups.value.length} groups`)
-  parts.push(`${visible.value.tables.length} of ${schema.value.tables.length} tables, ${visible.value.refs.length} links`)
+  parts.push(`${visible.value.tables.length} of ${view.value.tables.length} tables, ${visible.value.refs.length} links`)
   if (laying.value) parts.push('laying out…')
   return parts.join(' · ')
 })
@@ -368,7 +388,11 @@ const highlightCount = computed(() => {
         <button v-if="focus" class="chip" :aria-label="`Clear focus on ${focus}`" @click="moveTo(null)">focus: {{ focus }} <span aria-hidden="true">×</span></button>
         <button class="btn" title="Fit the diagram to the window (F)" @click="canvas?.fit()">Fit</button>
         <template v-if="base">
-          <button class="btn" :aria-pressed="showChanges" title="Show or hide the list of changes" @click="showChanges = !showChanges">Changes ({{ changeCount }})</button>
+          <span class="modes" role="group" aria-label="What the diagram shows">
+            <button class="btn" :aria-pressed="changesOnly" title="Draw only the tables and links that changed" @click="setMode('changes')">Changes only</button>
+            <button class="btn" :aria-pressed="mode === 'all' && !focus" title="Draw every table, with the changes marked" @click="setMode('all')">Whole schema</button>
+          </span>
+          <button class="btn" :aria-pressed="showChanges" title="Show or hide the list of changes" @click="showChanges = !showChanges">List ({{ changeCount }})</button>
           <button class="chip" :aria-label="`Stop comparing with ${base.name}`" @click="clearBase">compared with {{ base.name }} <span aria-hidden="true">×</span></button>
         </template>
         <label v-else class="btn file" title="Pick an older version of the schema file to see what changed">
@@ -420,10 +444,16 @@ const highlightCount = computed(() => {
           :focus-root="focus"
           :highlight-column="highlightColumn"
           :fit-key="fitKey"
+          :marks="marks"
+          :fade="marks !== null && mode === 'all' && !focus"
           @select="pick"
           @focus="moveTo"
         />
-        <div v-if="nothingShown" class="nothing">
+        <div v-if="nothingShown && changesOnly && changeCount === 0" class="nothing">
+          <p><strong>No changes to draw.</strong> The two files describe the same schema.</p>
+          <button class="btn primary" @click="setMode('all')">Show the whole schema</button>
+        </div>
+        <div v-else-if="nothingShown" class="nothing">
           <p>
             <strong>No table matches.</strong>
             <template v-if="query.trim()"> Nothing is named or has a column like "{{ query.trim() }}"</template><template v-if="hiddenGroups.size"> within the groups shown</template>.
@@ -432,7 +462,7 @@ const highlightCount = computed(() => {
         </div>
       </div>
       <!-- The key makes the panel new for each table, so it starts at the top again. -->
-      <SidePanel v-if="!isNarrow || selectedTable" :key="selected ?? ''" :schema="schema" :table="selectedTable" :focused="focus" :drawer="isNarrow" @go="pick" @focus="moveTo" @close="selected = null" />
+      <SidePanel v-if="!isNarrow || selectedTable" :key="selected ?? ''" :schema="view!" :table="selectedTable" :change="marks?.tables.get(selected ?? '') ?? null" :focused="focus" :drawer="isNarrow" @go="pick" @focus="moveTo" @close="selected = null" />
     </main>
     <main v-else class="main empty">
       <div class="empty-card">
@@ -450,7 +480,7 @@ const highlightCount = computed(() => {
         </p>
       </div>
     </main>
-    <SearchDialog v-if="schema && searching" :schema="schema" @go="moveTo" @close="searching = false" />
+    <SearchDialog v-if="view && searching" :schema="view" @go="moveTo" @close="searching = false" />
   </div>
 </template>
 
@@ -591,6 +621,16 @@ kbd {
 }
 .btn:hover {
   background: var(--bg);
+}
+.modes {
+  display: inline-flex;
+}
+.modes .btn:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.modes .btn:last-child {
+  margin-left: -1px;
+  border-radius: 0 6px 6px 0;
 }
 .btn[aria-pressed='true'] {
   border-color: var(--accent);

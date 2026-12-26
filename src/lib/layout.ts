@@ -13,6 +13,8 @@ export const CARD_PADDING = 8
 export interface CardRow {
   label: string
   column: Column | null
+  // A line that is not a column or a link, such as a count of unchanged columns.
+  aside?: boolean
 }
 
 export interface Placed {
@@ -51,10 +53,11 @@ export const rowCentre = (i: number) => HEADER_HEIGHT + i * ROW_HEIGHT + ROW_HEI
 
 export const cardHeight = (rows: CardRow[]) => (rows.length ? HEADER_HEIGHT + rows.length * ROW_HEIGHT + CARD_PADDING : HEADER_HEIGHT)
 
-// Keys only keeps the primary key, the *_id columns and every column a shown link uses.
-export function columnRows(table: Table, refs: Ref[], compact: boolean): CardRow[] {
+// Keys only keeps the primary key, the *_id columns, every column a shown link uses and the
+// columns `keep` asks for.
+export function columnRows(table: Table, refs: Ref[], compact: boolean, keep: (column: string) => boolean = () => false): CardRow[] {
   const linked = new Set(refs.flatMap((r) => [r.from, r.to]).filter((e) => e.table === table.name).flatMap((e) => e.columns))
-  const columns = compact ? table.columns.filter((c) => isKeyColumn(c.name, c.pk) || linked.has(c.name)) : table.columns
+  const columns = compact ? table.columns.filter((c) => isKeyColumn(c.name, c.pk) || linked.has(c.name) || keep(c.name)) : table.columns
   return columns.map((column) => ({ label: column.name, column }))
 }
 

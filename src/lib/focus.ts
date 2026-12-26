@@ -54,9 +54,9 @@ interface Joint {
 
 // The focused table in the middle with its columns, what it points at on the left and what
 // references it on the right. Only links that touch the focused table are drawn.
-export function focusLayout(root: Table, tables: Table[], refs: Ref[], compact: boolean): Layout {
+export function focusLayout(root: Table, tables: Table[], refs: Ref[], compact: boolean, keep?: (column: string) => boolean): Layout {
   const { parents, children, selfRefs } = neighboursOf(root, tables, refs)
-  const rootRows = columnRows(root, refs, compact)
+  const rootRows = columnRows(root, refs, compact, keep)
   const rootNode: Placed = { table: root, rows: rootRows, x: 0, y: 0, width: CARD_WIDTH, height: cardHeight(rootRows) }
   const rowOnRoot = (n: Neighbour) => Math.min(...n.asParent.map((r) => linkY(rootRows, r.to.columns)), ...n.asChild.map((r) => linkY(rootRows, r.from.columns)))
   const inOrder = (side: Neighbour[]) =>

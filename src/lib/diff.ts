@@ -1,7 +1,10 @@
 import { relationWords } from './graph'
+import type { CardRow } from './layout'
 import type { Check, Column, Index, Ref, Schema, Table } from './schema'
 
 export type ChangeKind = 'added' | 'removed' | 'changed'
+export const SIGN: Record<ChangeKind, string> = { added: '+', removed: '−', changed: '~' }
+export const WORD: Record<ChangeKind, string> = { added: 'Added', removed: 'Removed', changed: 'Changed' }
 
 export interface FieldChange {
   field: string
@@ -12,6 +15,8 @@ export interface FieldChange {
 // One column, index, check or link that differs between the two files.
 export interface ItemChange {
   kind: ChangeKind
+  // What the two files match the item by: a column's name, a link's id.
+  key: string
   name: string
   // The item in a few words, for the list.
   detail: string
@@ -94,7 +99,7 @@ function fieldChanges(before: Facts, after: Facts): FieldChange[] {
 function diffItems<T>(before: T[], after: T[], kind: Kind<T>): ItemChange[] {
   const old = new Map(before.map((item) => [kind.key(item), item]))
   const now = new Set(after.map(kind.key))
-  const item = (k: ChangeKind, t: T, fields: FieldChange[] = []): ItemChange => ({ kind: k, name: kind.name(t), detail: kind.detail(t), fields, maybeRenamed: null })
+  const item = (k: ChangeKind, t: T, fields: FieldChange[] = []): ItemChange => ({ kind: k, key: kind.key(t), name: kind.name(t), detail: kind.detail(t), fields, maybeRenamed: null })
   const changes: ItemChange[] = []
   for (const t of after) {
     const was = old.get(kind.key(t))
@@ -168,6 +173,75 @@ export function diffSchemas(base: Schema, head: Schema): SchemaDiff {
     else if (added.length || removed.length) enums.push({ kind: 'changed', name, added, removed })
   }
   return { tables, enums }
+}
+
+// Where each change sits, for the diagram: by table name, by table.column and by link id.
+export interface Marks {
+  tables: Map<string, TableChange>
+  columns: Map<string, ItemChange>
+  links: Map<string, ItemChange>
+}
+
+// The new schema with the removed tables, columns and links put back, so the diagram can draw
+// them. A removed column sits after the column it followed in the old file.
+export function mergeSchemas(base: Schema, head: Schema, diff: SchemaDiff): { schema: Schema; marks: Marks } {
+  const marks: Marks = { tables: new Map(), columns: new Map(), links: new Map() }
+  for (const t of diff.tables) {
+    marks.tables.set(t.name, t)
+    for (const c of t.columns) marks.columns.set(`${t.name}.${c.key}`, c)
+    for (const l of t.links) marks.links.set(l.key, l)
+  }
+  const old = new Map(base.tables.map((t) => [t.name, t]))
+  const withRemovedColumns = (table: Table): Table => {
+    const was = old.get(table.name)
+    if (!was || marks.tables.get(table.name)?.columns.every((c) => c.kind !== 'removed') !== false) return table
+    const columns = [...table.columns]
+    let at = 0
+    for (const c of was.columns) {
+      const i = columns.findIndex((x) => x.name === c.name)
+      if (i === -1) columns.splice(at++, 0, c)
+      else at = i + 1
+    }
+    return { ...table, columns }
+  }
+  const names = new Set(head.tables.map((t) => t.name))
+  const ids = new Set(head.refs.map((r) => r.id))
+  const enums = new Set(head.enums.map((e) => e.name))
+  return {
+    schema: {
+      tables: [...head.tables.map(withRemovedColumns), ...base.tables.filter((t) => !names.has(t.name))],
+      refs: [...head.refs, ...base.refs.filter((r) => !ids.has(r.id))],
+      enums: [...head.enums, ...base.enums.filter((e) => !enums.has(e.name))],
+      groups: [...head.groups, ...base.groups.filter((g) => !head.groups.includes(g))],
+    },
+    marks,
+  }
+}
+
+// Only what changed: the tables with a change, the links that changed, and the table at the
+// other end of each of those links.
+export function changedPart(schema: Schema, marks: Marks): Schema {
+  const refs = schema.refs.filter((r) => marks.links.has(r.id))
+  const ends = new Set(refs.flatMap((r) => [r.from.table, r.to.table]))
+  return { ...schema, tables: schema.tables.filter((t) => marks.tables.has(t.name) || ends.has(t.name)), refs }
+}
+
+// A card in the changes view. A new or removed table shows every column. A changed table shows
+// its changed columns and counts the rest. A table that is only the end of a link shows its name.
+export function changeRows(table: Table, marks: Marks): CardRow[] {
+  const change = marks.tables.get(table.name)
+  if (!change) return []
+  const row = (column: Column): CardRow => ({ label: column.name, column })
+  if (change.kind !== 'changed') return table.columns.map(row)
+  const changed = table.columns.filter((c) => marks.columns.has(`${table.name}.${c.name}`))
+  const rest = table.columns.length - changed.length
+  const count = (n: number, one: string, many: string) => (n ? [{ label: `${n} ${n === 1 ? one : many} changed`, column: null, aside: true }] : [])
+  return [
+    ...changed.map(row),
+    ...(rest ? [{ label: `… ${rest} unchanged column${rest === 1 ? '' : 's'}`, column: null, aside: true }] : []),
+    ...count(change.indexes.length, 'index', 'indexes'),
+    ...count(change.checks.length, 'check', 'checks'),
+  ]
 }
 
 export const isEmpty = (diff: SchemaDiff) => diff.tables.length === 0 && diff.enums.length === 0

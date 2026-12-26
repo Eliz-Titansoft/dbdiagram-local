@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { diffSchemas, isEmpty } from './diff'
+import { changeRows, changedPart, diffSchemas, isEmpty, mergeSchemas } from './diff'
 import { parseDbml } from './schema'
 
 function schema(source: string) {
@@ -92,4 +92,40 @@ test('enum values added and removed', () => {
     { kind: 'changed', name: 'status', added: ['Paid'], removed: ['Closed'] },
     { kind: 'added', name: 'fresh', added: ['A'], removed: [] },
   ])
+})
+
+const merged = (base: string, head: string) => {
+  const [b, h] = [schema(base), schema(head)]
+  return mergeSchemas(b, h, diffSchemas(b, h))
+}
+
+test('the merged schema puts a removed column back where it was', () => {
+  const { schema: all, marks } = merged(BASE, BASE.replace('  amount int [not null]\n', '').replace(/Checks.*/, '').replace('state status', 'state status\n  extra int'))
+  expect(all.tables.find((t) => t.name === 't')!.columns.map((c) => c.name)).toEqual(['id', 'parent_id', 'amount', 'state', 'extra'])
+  expect(marks.columns.get('t.amount')!.kind).toBe('removed')
+  expect(marks.columns.get('t.extra')!.kind).toBe('added')
+  expect(marks.columns.has('t.id')).toBe(false)
+})
+
+test('the merged schema keeps a removed table and its link', () => {
+  const { schema: all, marks } = merged(BASE, BASE.replace(/Table t \{[^]*?\n\}\n/, '').replace(/Ref.*/, ''))
+  expect(all.tables.map((t) => t.name)).toEqual(['parent', 't'])
+  expect(all.refs).toHaveLength(1)
+  expect(marks.tables.get('t')!.kind).toBe('removed')
+  expect(marks.links.get(all.refs[0].id)!.kind).toBe('removed')
+})
+
+test('the changes view holds the changed tables and the other end of a changed link', () => {
+  const head = BASE.replace('Table parent { id int [pk] }', 'Table parent { id int [pk] }\nTable other { id int [pk] }\nTable lone { id int [pk] }') + 'Ref: other.id < t.state\n'
+  const { schema: all, marks } = merged(BASE + 'Table other { id int [pk] }\nTable lone { id int [pk] }\n', head)
+  const part = changedPart(all, marks)
+  expect(part.tables.map((t) => t.name)).toEqual(['other', 't'])
+  expect(part.refs.map((r) => r.id)).toEqual(['other.id->t.state'])
+})
+
+test('a changed table shows its changed columns and counts the rest', () => {
+  const { schema: all, marks } = merged(BASE, BASE.replace('amount int [not null]', 'amount numeric').replace("name: 'ix_parent']", "name: 'ix_parent']\n amount [name: 'ix_amount']"))
+  const rows = changeRows(all.tables.find((t) => t.name === 't')!, marks)
+  expect(rows.map((r) => r.label)).toEqual(['amount', '… 3 unchanged columns', '1 index changed'])
+  expect(changeRows(all.tables.find((t) => t.name === 'parent')!, marks)).toEqual([])
 })

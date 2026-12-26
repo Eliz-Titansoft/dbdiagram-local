@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { isEmpty, type ChangeKind, type ItemChange, type SchemaDiff, type TableChange } from '../lib/diff'
+import TableChanges from './TableChanges.vue'
+import { SIGN, WORD, isEmpty, type ChangeKind, type SchemaDiff, type TableChange } from '../lib/diff'
 
 const props = defineProps<{ diff: SchemaDiff; base: string; drawer: boolean }>()
 const emit = defineEmits<{ go: [table: string]; close: [] }>()
 
-const SIGN: Record<ChangeKind, string> = { added: '+', removed: '−', changed: '~' }
-const WORD: Record<ChangeKind, string> = { added: 'Added', removed: 'Removed', changed: 'Changed' }
-const sections = (t: TableChange): [string, ItemChange[]][] =>
-  ([['Columns', t.columns], ['Indexes', t.indexes], ['Checks', t.checks], ['Links', t.links]] as [string, ItemChange[]][]).filter(([, items]) => items.length)
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : one.endsWith('x') ? 'es' : 's'}`
 // A new or removed table starts closed: every part of it has the same mark.
 const whole = (t: TableChange) =>
@@ -33,36 +30,12 @@ const summary = computed(() => [props.diff.tables.length && count(props.diff.tab
         <h3>
           <span class="sign" :title="WORD[t.kind]" aria-hidden="true">{{ SIGN[t.kind] }}</span>
           <span class="sr-only">{{ WORD[t.kind] }}: </span>
-          <button v-if="t.kind !== 'removed'" class="link mono" :title="`Focus on ${t.name}`" @click="emit('go', t.name)">{{ t.name }}</button>
-          <span v-else class="mono gone">{{ t.name }}</span>
+          <button class="link mono" :class="{ gone: t.kind === 'removed' }" :title="`Focus on ${t.name}`" @click="emit('go', t.name)">{{ t.name }}</button>
           <span v-if="renamed(t)" class="hint">{{ renamed(t) }}</span>
         </h3>
-        <ul v-if="t.fields.length" class="facts top">
-          <li v-for="f in t.fields" :key="f.field">
-            {{ f.field }}: <span class="mono old">{{ f.before || 'none' }}</span> → <span class="mono">{{ f.after || 'none' }}</span>
-          </li>
-        </ul>
-        <component :is="t.kind === 'changed' ? 'div' : 'details'">
+        <component :is="t.kind === 'changed' ? 'div' : 'details'" class="body">
           <summary v-if="t.kind !== 'changed'" class="muted">{{ whole(t) }}</summary>
-          <template v-for="[title, items] in sections(t)" :key="title">
-            <h4>{{ title }}</h4>
-            <ul class="items">
-              <li v-for="i in items" :key="i.kind + i.name" :class="i.kind">
-                <span class="sign" :title="WORD[i.kind]" aria-hidden="true">{{ SIGN[i.kind] }}</span>
-                <div>
-                <span class="sr-only">{{ WORD[i.kind] }}: </span>
-                <span class="mono name" :class="{ gone: i.kind === 'removed' }">{{ i.name }}</span>
-                <span v-if="i.kind !== 'changed'" class="mono muted detail">{{ i.detail }}</span>
-                <span v-if="renamed(i)" class="hint">{{ renamed(i) }}</span>
-                <ul v-if="i.fields.length" class="facts">
-                  <li v-for="f in i.fields" :key="f.field">
-                    {{ f.field }}: <span class="mono old">{{ f.before || 'none' }}</span> → <span class="mono">{{ f.after || 'none' }}</span>
-                  </li>
-                </ul>
-                </div>
-              </li>
-            </ul>
-          </template>
+          <TableChanges :change="t" />
         </component>
       </section>
       <section v-if="diff.enums.length" class="table">
@@ -116,13 +89,6 @@ h3 {
   gap: 0 6px;
   margin: 0 0 4px;
   font: 600 13px/1.4 var(--sans);
-}
-h4 {
-  margin: 8px 0 2px 18px;
-  color: var(--muted);
-  font: 600 11.5px/1.4 var(--sans);
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
 }
 p {
   margin: 4px 0;
@@ -189,9 +155,6 @@ ul {
   color: var(--muted);
   font-size: 12px;
 }
-.facts.top {
-  margin-left: 18px;
-}
 .facts .mono {
   color: var(--fg);
   white-space: pre-wrap;
@@ -200,12 +163,8 @@ ul {
   color: var(--muted);
   text-decoration: line-through;
 }
-details {
+.body {
   margin-left: 18px;
-}
-details h4,
-details .items {
-  margin-left: 0;
 }
 summary {
   cursor: pointer;

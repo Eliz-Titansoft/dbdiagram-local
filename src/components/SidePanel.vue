@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import TableChanges from './TableChanges.vue'
 import { readableCheck } from '../lib/checks'
+import { SIGN, WORD, type TableChange } from '../lib/diff'
 import { refsOf, relationFrom } from '../lib/graph'
 import type { Schema, Table } from '../lib/schema'
 
-const props = defineProps<{ schema: Schema; table: Table | null; focused: string | null; drawer: boolean }>()
+const props = defineProps<{ schema: Schema; table: Table | null; focused: string | null; drawer: boolean; change: TableChange | null }>()
 const emit = defineEmits<{ go: [table: string]; focus: [table: string]; close: [] }>()
 
 const links = computed(() => (props.table ? refsOf(props.schema, props.table.name) : { pointsAt: [], referencedBy: [] }))
+const columnKind = (name: string) => props.change?.columns.find((c) => c.key === name)?.kind ?? null
 const enumOf = (type: string) => props.schema.enums.find((e) => e.name === type) ?? null
 // Rules that change or remove the child rows, unlike restrict and no action, which refuse.
 const changesRows = (rule: string) => /^(cascade|set )/.test(rule)
@@ -26,11 +29,18 @@ const changesRows = (rule: string) => /^(cascade|set )/.test(rule)
       <p class="group">group: {{ table.group }}</p>
       <pre v-if="table.note" class="note">{{ table.note }}</pre>
 
+      <section v-if="change" class="changes" :class="change.kind">
+        <h3>{{ WORD[change.kind] }} since the older version</h3>
+        <TableChanges :change="change" />
+      </section>
+
       <h3>Columns</h3>
       <table class="cols">
         <tbody>
           <tr v-for="c in table.columns" :key="c.name">
-            <td class="mono" :class="{ pk: c.pk }">{{ c.name }}</td>
+            <td class="mono" :class="[{ pk: c.pk, gone: columnKind(c.name) === 'removed' }, columnKind(c.name)]">
+              <span v-if="columnKind(c.name)" class="sign" :title="WORD[columnKind(c.name)!]">{{ SIGN[columnKind(c.name)!] }}&nbsp;</span>{{ c.name }}
+            </td>
             <td class="mono muted type" :title="c.type">
               {{ c.type }}<span v-if="c.pk || c.unique || (c.notNull && !c.pk) || c.default !== null" class="mods">
                 <template v-if="c.pk">pk</template><template v-if="c.unique"> unique</template><template v-if="c.notNull && !c.pk"> not null</template><template v-if="c.default !== null"> = {{ c.default }}</template>
@@ -196,6 +206,39 @@ h3 {
 }
 .cols .pk {
   font-weight: 700;
+}
+.cols .gone {
+  text-decoration: line-through;
+}
+.sign {
+  display: inline-block;
+  font-weight: 700;
+  text-decoration: none;
+}
+.added .sign {
+  color: var(--added);
+}
+.removed .sign {
+  color: var(--removed);
+}
+.changed .sign {
+  color: var(--changed);
+}
+.changes {
+  margin-top: 12px;
+  padding: 2px 12px 10px;
+  border-left: 4px solid var(--changed);
+  border-radius: 0 6px 6px 0;
+  background: var(--bg);
+}
+.changes.added {
+  border-left-color: var(--added);
+}
+.changes.removed {
+  border-left-color: var(--removed);
+}
+.changes h3 {
+  margin-top: 10px;
 }
 .note-cell {
   color: var(--fg);
