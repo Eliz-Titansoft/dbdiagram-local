@@ -142,10 +142,13 @@ export function parseDbml(source: string): { schema: Schema } | { errors: ParseE
     for (const r of s.refs) {
       const [a, b] = r.endpoints
       if (!a || !b) continue
+      // The parser keeps the order of a Ref written on its own line, so "child.x > parent.id"
+      // gives the child first. The viewer always wants the parent first.
+      const [from, to] = refEnd(a).many && !refEnd(b).many ? [refEnd(b), refEnd(a)] : [refEnd(a), refEnd(b)]
       refs.push({
-        id: `${a.tableName}.${a.fieldNames.join('+')}->${b.tableName}.${b.fieldNames.join('+')}`,
-        from: refEnd(a),
-        to: refEnd(b),
+        id: `${from.table}.${from.columns.join('+')}->${to.table}.${to.columns.join('+')}`,
+        from,
+        to,
         onDelete: r.onDelete ? String(r.onDelete).toLowerCase() : null,
       })
     }

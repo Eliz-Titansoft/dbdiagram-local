@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { groupColour, relationWords } from '../lib/graph'
-import { CARD_PADDING, HEADER_HEIGHT, ROW_HEIGHT, isKeyColumn, type Layout } from '../lib/layout'
-import type { Column, RefEnd, Table } from '../lib/schema'
+import { HEADER_HEIGHT, ROW_HEIGHT, rowCentre, type CardRow, type Layout } from '../lib/layout'
+import type { Column, Ref, RefEnd, Table } from '../lib/schema'
 
 const props = defineProps<{
   layout: Layout | null
@@ -10,8 +10,7 @@ const props = defineProps<{
   selected: string | null
   focusRoot: string | null
   highlightColumn: string
-  compact: boolean
-  // Changes when the set of shown tables changes. The canvas refits only then, so a
+  // Changes when the set of shown tables, the focus or the hops change. The canvas refits only then, so a
   // toggle that redraws the same tables keeps the user's zoom and pan.
   fitKey: string
 }>()
@@ -97,14 +96,28 @@ watch(
 )
 defineExpose({ fit, zoomBy })
 
-const shownColumns = (t: Table): Column[] => (props.compact ? t.columns.filter((c) => isKeyColumn(c.name, c.pk)) : t.columns)
 const colour = (t: Table) => groupColour(t.group, props.groups)
-const rowY = (i: number) => HEADER_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2 + CARD_PADDING / 2
-const matches = (c: Column) => props.highlightColumn !== '' && c.name.toLowerCase().includes(props.highlightColumn.toLowerCase())
+const matches = (label: string) => props.highlightColumn !== '' && label.toLowerCase().includes(props.highlightColumn.toLowerCase())
 const edgePath = (points: { x: number; y: number }[]) => points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join(' ')
-const touchesSelected = (e: Layout['edges'][number]) => props.selected !== null && (e.ref.from.table === props.selected || e.ref.to.table === props.selected)
+// Every link in a one-hop focus touches the focused table, so selecting it picks none out.
+const picked = computed(() => (props.selected === props.focusRoot ? null : props.selected))
+const touchesPicked = (e: Layout['edges'][number]) => picked.value !== null && (e.ref.from.table === picked.value || e.ref.to.table === picked.value)
+const hovered = ref<Ref | null>(null)
+const onHoveredLink = (table: string, column: string) =>
+  hovered.value !== null && [hovered.value.from, hovered.value.to].some((end) => end.table === table && end.columns.includes(column))
+const selfRefAt = (table: string, column: string) => props.layout?.selfRefs.find((r) => r.to.table === table && r.to.columns[0] === column)
+const linkTitle = (r: Ref) =>
+  `${r.from.table}.${r.from.columns.join(', ')} to ${r.to.table}.${r.to.columns.join(', ')}: ${relationWords(r)}${r.onDelete ? `, on delete ${r.onDelete}` : ''}`
 const marker = (end: RefEnd) => `url(#${end.many ? 'many' : 'one'}${end.optional ? '-optional' : ''})`
 const flags = (c: Column) => [c.pk ? 'PK' : '', c.unique ? 'U' : '', c.notNull && !c.pk ? '!' : ''].filter(Boolean).join(' ')
+// A row holds about 38 characters at 12px. The name keeps its room and the type gives way.
+const ROW_CHARACTERS = 38
+function typeText(r: CardRow): string {
+  if (!r.column) return ''
+  const text = [flags(r.column), r.column.type].filter(Boolean).join(' ')
+  const room = ROW_CHARACTERS - r.label.length - 2
+  return text.length <= room ? text : `${text.slice(0, Math.max(0, room - 1))}…`
+}
 const cardLabel = (t: Table) => `${t.name}, ${t.group} group, ${t.columns.length} columns. Enter selects, Shift+Enter focuses.`
 
 function onCardKey(e: KeyboardEvent, name: string) {
@@ -148,17 +161,20 @@ function onCardKey(e: KeyboardEvent, name: string) {
     </defs>
     <g :transform="transform">
       <template v-if="layout">
-        <path
-          v-for="e in layout.edges"
-          :key="e.ref.id"
-          :d="edgePath(e.points)"
-          class="edge"
-          :class="{ hot: touchesSelected(e), dim: selected !== null && !touchesSelected(e) }"
-          :marker-start="marker(e.ref.from)"
-          :marker-end="marker(e.ref.to)"
-        >
-          <title>{{ e.ref.from.table }}.{{ e.ref.from.columns.join(', ') }} to {{ e.ref.to.table }}.{{ e.ref.to.columns.join(', ') }}: {{ relationWords(e.ref) }}{{ e.ref.onDelete ? `, on delete ${e.ref.onDelete}` : '' }}</title>
-        </path>
+        <text v-for="l in layout.labels" :key="l.text" :x="l.x" :y="l.y" class="side-label">{{ l.text }}</text>
+        <g v-for="e in layout.edges" :key="e.ref.id" @pointerenter="hovered = e.ref" @pointerleave="hovered = null">
+          <path
+            :d="edgePath(e.points)"
+            class="edge"
+            :class="{ hot: touchesPicked(e) || hovered === e.ref, dim: picked !== null && !touchesPicked(e) && hovered !== e.ref }"
+            :marker-start="marker(e.ref.from)"
+            :marker-end="marker(e.ref.to)"
+          />
+          <!-- A wide invisible stroke, so a thin link is easy to hover. -->
+          <path :d="edgePath(e.points)" class="edge-hit">
+            <title>{{ linkTitle(e.ref) }}</title>
+          </path>
+        </g>
         <g
           v-for="n in layout.nodes"
           :key="n.table.name"
@@ -176,17 +192,20 @@ function onCardKey(e: KeyboardEvent, name: string) {
         >
           <rect :width="n.width" :height="n.height" rx="6" class="card-bg" />
           <rect :width="n.width" :height="HEADER_HEIGHT" rx="6" :fill="colour(n.table)" />
-          <rect :y="HEADER_HEIGHT - 6" :width="n.width" height="6" :fill="colour(n.table)" />
+          <rect v-if="n.rows.length" :y="HEADER_HEIGHT - 6" :width="n.width" height="6" :fill="colour(n.table)" />
           <text :x="12" :y="21" class="card-title">{{ n.table.name }}</text>
           <text :x="12" :y="39" class="card-group">{{ n.table.group }}</text>
           <g v-if="n.table.name === focusRoot" :transform="`translate(${n.width - 60} 12)`">
             <rect width="48" height="20" rx="10" class="badge-bg" />
             <text x="24" y="14" text-anchor="middle" class="badge">focus</text>
           </g>
-          <g v-for="(c, i) in shownColumns(n.table)" :key="c.name">
-            <rect v-if="matches(c)" :y="rowY(i) - ROW_HEIGHT / 2" :width="n.width" :height="ROW_HEIGHT" class="row-hit" />
-            <text :x="12" :y="rowY(i) + 4" class="col-name" :class="{ pk: c.pk }">{{ c.name }}</text>
-            <text :x="n.width - 12" :y="rowY(i) + 4" class="col-type" text-anchor="end">{{ flags(c) ? flags(c) + ' ' : '' }}{{ c.type }}</text>
+          <g v-for="(r, i) in n.rows" :key="i">
+            <rect v-if="matches(r.label)" :y="rowCentre(i) - ROW_HEIGHT / 2" :width="n.width" :height="ROW_HEIGHT" class="row-hit" />
+            <rect v-else-if="r.column && onHoveredLink(n.table.name, r.column.name)" :y="rowCentre(i) - ROW_HEIGHT / 2" :width="n.width" :height="ROW_HEIGHT" class="row-link" />
+            <text :x="12" :y="rowCentre(i) + 4" class="col-name" :class="{ pk: r.column?.pk }">
+              {{ r.label }}<tspan v-if="r.column && selfRefAt(n.table.name, r.column.name)" class="self">&#160;↺<title>{{ linkTitle(selfRefAt(n.table.name, r.column.name)!) }}</title></tspan>
+            </text>
+            <text v-if="r.column" :x="n.width - 12" :y="rowCentre(i) + 4" class="col-type" text-anchor="end">{{ typeText(r) }}<title>{{ r.column.type }}</title></text>
           </g>
         </g>
       </template>
@@ -209,6 +228,15 @@ function onCardKey(e: KeyboardEvent, name: string) {
   fill: none;
   stroke: var(--edge);
   stroke-width: 1.3;
+}
+.edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+}
+.side-label {
+  font: 600 12px/1 var(--sans);
+  fill: var(--muted);
 }
 .optional {
   fill: var(--bg);
@@ -267,5 +295,11 @@ function onCardKey(e: KeyboardEvent, name: string) {
 }
 .row-hit {
   fill: var(--hit);
+}
+.row-link {
+  fill: var(--accent-soft);
+}
+.self {
+  fill: var(--accent-fg);
 }
 </style>

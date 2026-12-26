@@ -35,7 +35,7 @@ Without `DBML_FILE` the page opens empty and asks for a file. Use **Open file**,
 ## Using the viewer
 
 - **Click** a table, or Tab to it and press Enter, to read its columns, notes, indexes, check constraints and references in the side panel. Links in the panel jump to the related table. Below about 900px the panel opens as a sheet over the diagram.
-- **Double-click** a table, Shift+Enter on it, or press **Focus** in the panel, to show only that table and its neighbours. The focused table carries a **focus** badge. **hops** widens the neighbourhood to two or three links. The **focus** chip in the header clears it.
+- **Double-click** a table, Shift+Enter on it, or press **Focus** in the panel, to show only that table and its neighbours. The focused table sits in the middle with its columns and a **focus** badge. The tables it points at are on the left. The tables that reference it are on the right, each with the column that makes the link. Every link starts at the row of its foreign key column. A `↺` beside a column marks a link from the table to itself. **hops** widens the neighbourhood to two or three links, with the other tables shown by name only, and draws the links between them too. The **focus** chip in the header clears it.
 - **Keys**: `/` jumps to the filter, `F` or Ctrl+0 fits the diagram, `+` and `-` zoom, Escape closes the panel, then clears the focus.
 - **hide audit links** is on by default. It hides every reference from a `*_by` column to the users table, such as `created_by` and `updated_by`, so the diagram shows the data model and not the audit trail.
 - **keys only** draws each table with only its primary key and `*_id` columns, which keeps a wide schema readable.
@@ -45,7 +45,7 @@ Without `DBML_FILE` the page opens empty and asks for a file. Use **Open file**,
 - Links carry crow's-foot ends: a fork on a many end, a bar on a one end, and a circle where the file marks that end optional (`0..1` or `0..*`). So many-to-one is a fork at the child and a bar at the parent, one-to-one has a bar at both ends, many-to-many a fork at both. Hover a link, or read the panel's reference lists, for the same in words. "Zero or one" means the child can have no parent.
 - **Delete rules** follow the cardinality in the same two places when the file gives them. `cascade` and `set null` stand out in the panel, because they change other rows.
 - **Checks** in the panel lists the table's check constraints, then the ones written on a column. Casts that PostgreSQL adds for itself, such as `'Paid'::text`, are left out. Hover a check for the raw text.
-- Scroll or pinch to zoom, drag the background to pan, **Fit** brings the whole layout back into view. The diagram refits only when the set of shown tables changes, so toggling keys only or audit links keeps your zoom.
+- Scroll or pinch to zoom, drag the background to pan, **Fit** brings the whole layout back into view. The diagram refits only when the set of shown tables, the focus or the hops change, so toggling keys only or audit links keeps your zoom.
 
 If the file does not parse, the header shows the line and the message from the DBML parser, and the last good schema stays on screen.
 
@@ -63,6 +63,7 @@ Source layout:
 | `src/lib/graph.ts` | Focus neighbourhood, audit-link rule, group colours |
 | `src/lib/checks.ts` | Check constraints made readable |
 | `src/lib/layout.ts` | The ELK layout call and card sizing |
+| `src/lib/focus.ts` | The three-column layout of a one-hop focus |
 | `src/components/SchemaCanvas.vue` | The SVG drawing, pan and zoom |
 | `src/components/SidePanel.vue` | Table detail |
 | `src/App.vue` | Loading, view state, the header controls |
@@ -85,6 +86,12 @@ npm run build
 ```
 
 `dist/` is a static page. It cannot read files from disk. It loads `schema.dbml` from beside itself when one is published there, otherwise it opens empty and asks for a file. The dev server is the intended way to run the viewer against a file you are editing.
+
+## Test
+
+```bash
+npm test
+```
 
 ## Notes on DBML
 

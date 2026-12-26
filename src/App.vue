@@ -3,8 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SchemaCanvas from './components/SchemaCanvas.vue'
 import SidePanel from './components/SidePanel.vue'
 import { visibleGraph } from './lib/graph'
-import { layoutGraph, type Layout } from './lib/layout'
-import { parseDbml, type ParseError, type Schema } from './lib/schema'
+import { focusLayout } from './lib/focus'
+import { columnRows, layoutGraph, type Layout } from './lib/layout'
+import { parseDbml, type ParseError, type Ref, type Schema, type Table } from './lib/schema'
 
 // Where the DBML came from, for the header: the dev server's file, a picked file, the
 // published schema.dbml or the sample.
@@ -134,8 +135,16 @@ function clearNarrowing() {
   focus.value = null
 }
 
-// Layout runs only when the shown graph changes; the canvas refits only when its table
-// set changes, so audit and keys-only toggles keep the zoom.
+// A focus with one hop has its own layout. With more hops the neighbours show only their
+// names, and without a focus every table shows its columns.
+function layoutOf({ tables, refs }: { tables: Table[]; refs: Ref[] }, keysOnly: boolean): Layout | Promise<Layout> {
+  const root = tables.find((t) => t.name === focus.value)
+  if (root && hops.value === 1) return focusLayout(root, tables, refs, keysOnly)
+  return layoutGraph(tables, refs, (t) => (root && t !== root ? [] : columnRows(t, refs, keysOnly)))
+}
+
+// Layout runs only when the shown graph changes; the canvas refits only when the table set,
+// the focus or the hops change, so audit and keys-only toggles keep the zoom.
 const layout = ref<Layout | null>(null)
 const laying = ref(false)
 let run = 0
@@ -145,7 +154,7 @@ watch(
     if (!v) return
     const id = ++run
     laying.value = true
-    const next = await layoutGraph(v.tables, v.refs, c)
+    const next = await layoutOf(v, c)
     if (id === run) {
       layout.value = next
       laying.value = false
@@ -153,7 +162,7 @@ watch(
   },
   { immediate: true },
 )
-const fitKey = computed(() => (visible.value ? visible.value.tables.map((t) => t.name).sort().join(',') : ''))
+const fitKey = computed(() => (visible.value ? [focus.value, hops.value, ...visible.value.tables.map((t) => t.name).sort()].join(',') : ''))
 
 const selectedTable = computed(() => schema.value?.tables.find((t) => t.name === selected.value) ?? null)
 const canvas = ref<InstanceType<typeof SchemaCanvas> | null>(null)
@@ -314,7 +323,6 @@ const highlightCount = computed(() => {
           :selected="selected"
           :focus-root="focus"
           :highlight-column="highlightColumn"
-          :compact="compact"
           :fit-key="fitKey"
           @select="select"
           @focus="focusOn"

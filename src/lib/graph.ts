@@ -19,7 +19,7 @@ export interface ViewOptions {
 
 // The tables and refs the diagram shows under the current options. A focus narrows the
 // graph to the focused table and everything within `hops` refs of it, walking the refs
-// that are themselves shown.
+// that are themselves shown. With one hop only the refs that touch the focused table stay.
 export function visibleGraph(schema: Schema, options: ViewOptions): { tables: Table[]; refs: Ref[] } {
   const refs = schema.refs.filter((r) => !(options.hideAudit && isAuditRef(r)))
   let tables = schema.tables
@@ -35,7 +35,8 @@ export function visibleGraph(schema: Schema, options: ViewOptions): { tables: Ta
     tables = schema.tables.filter((t) => keep.has(t.name))
   }
   const shown = new Set(tables.map((t) => t.name))
-  return { tables, refs: refs.filter((r) => shown.has(r.from.table) && shown.has(r.to.table)) }
+  const near = (r: Ref) => !options.focus || options.hops > 1 || r.from.table === options.focus || r.to.table === options.focus
+  return { tables, refs: refs.filter((r) => shown.has(r.from.table) && shown.has(r.to.table) && near(r)) }
 }
 
 function neighbourhood(start: string, hops: number, refs: Ref[]): Set<string> {
@@ -56,7 +57,7 @@ function neighbourhood(start: string, hops: number, refs: Ref[]): Set<string> {
   return seen
 }
 
-// The parser puts the referenced table at the from end of every ref: from is the parent
+// The from end of every ref is the referenced table: from is the parent
 // (one), to is the table holding the foreign key (many, or one for a one-to-one).
 // An optional one is worth words: the child may have no parent. A many end is plain "many"
 // either way, because db2dbml writes 0..* on every link.
