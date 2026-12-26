@@ -4,7 +4,7 @@ A local, browser-based viewer for [DBML](https://dbml.dbdiagram.io/) schema file
 
 Nothing is hosted and nothing leaves your machine. The page runs on a Vite dev server on localhost and reads the DBML file from your disk.
 
-![The viewer showing the Midas schema: group chips across the top, the full diagram on the left, the enum list in the side panel](docs/screenshot.png)
+![The viewer showing a large schema with the names blurred: group chips across the top, the full diagram on the left, the enum list in the side panel](docs/screenshot.png)
 
 ## Setup
 
@@ -22,10 +22,10 @@ Point the dev server at a DBML file and open the printed URL, usually http://loc
 
 ```bash
 # Git Bash, macOS, Linux
-DBML_FILE=../midas/architecture/db-schema.txt npm run dev
+DBML_FILE=path/to/schema.dbml npm run dev
 
 # PowerShell
-$env:DBML_FILE = "..\midas\architecture\db-schema.txt"; npm run dev
+$env:DBML_FILE = "path\to\schema.dbml"; npm run dev
 ```
 
 The page reloads the schema whenever the file is saved, so you can keep it open while editing the DBML.
@@ -38,10 +38,10 @@ To see what a branch changes in the schema, give the dev server a base to compar
 
 ```bash
 # Git Bash, macOS, Linux
-DBML_FILE=../midas/architecture/db-schema.generated.dbml DBML_BASE=origin/main npm run dev
+DBML_FILE=path/to/schema.dbml DBML_BASE=origin/main npm run dev
 
 # PowerShell
-$env:DBML_FILE = "..\midas\architecture\db-schema.generated.dbml"; $env:DBML_BASE = "origin/main"; npm run dev
+$env:DBML_FILE = "path\to\schema.dbml"; $env:DBML_BASE = "origin/main"; npm run dev
 ```
 
 A **Changes** list opens on the left. It has every table, column, index, check, link and enum that was added (`+`), removed (`−`) or changed (`~`, with the old and the new value). **List** in the header hides it.
@@ -65,7 +65,7 @@ The diagram carries the same marks, in green, red and amber. A removed table, co
 - **Click** a table, or Tab to it and press Enter, to read its columns, notes, indexes, check constraints and references in the side panel. Links in the panel jump to the related table. On a card, `PK` is the primary key, `U` is unique and `!` is not null. Hover a column to read the same in words. Below about 900px the panel opens as a sheet over the diagram.
 - **Double-click** a table, Shift+Enter on it, or press **Focus** in the panel, to show only that table and its neighbours. The focused table sits in the middle with its columns and a **focus** badge. The tables it points at are on the left. The tables that reference it are on the right, each with the column that makes the link. Every link starts at the row of its foreign key column. A `↺` beside a column marks a link from the table to itself. **hops** widens the neighbourhood to two or three links, with the other tables shown by name only, and draws the links between them too. The **focus** chip in the header clears it.
 - **Move around**: with a table in focus, one click on another card, or on a table name in the panel, moves the focus there. The browser's Back and Forward retrace the tables you visited. Filters and toggles add no history and stay as they are when you go back, except a filter that would hide the table you move to, which is cleared.
-- **Ctrl+K** searches tables, columns and enum values. Enter focuses on the table that holds the result. Type several words to narrow it: `trades cust` finds `trades.customer_id`.
+- **Ctrl+K** searches tables, columns and enum values. Enter focuses on the table that holds the result. Type several words to narrow it: `loans memb` finds `loans.member_id`.
 - **Keys**: `/` jumps to the filter, `F` or Ctrl+0 fits the diagram, `+` and `-` zoom, Escape closes the panel, then clears the focus.
 - **hide audit links** is on by default. It hides every reference from a `*_by` column to the users table, such as `created_by` and `updated_by`, so the diagram shows the data model and not the audit trail.
 - **keys only** draws each table with only its primary key and `*_id` columns, which keeps a wide schema readable.
@@ -106,13 +106,11 @@ Source layout:
 
 ## Hosted copy on GitHub Pages
 
-The `Pages` workflow builds the viewer on every push to `main`, once a day, and on demand, and publishes it at https://eliz-titansoft.github.io/dbdiagram-local/ with the Midas schema loaded. The page is public, and so is the schema it carries.
+The `Pages` workflow builds the viewer on every push to `main`, and on demand, and publishes it at https://eliz-titansoft.github.io/dbdiagram-local/.
 
-The workflow reads `architecture/db-schema.txt` from the private Midas repo with a repository secret named `MIDAS_READ_TOKEN`: a fine-grained personal access token for the `Eliz-Titansoft` organisation with **Contents: read** on the `midas` repository and nothing else. Without the secret the site still deploys and opens empty, asking for a file.
+The page is public and carries only the made-up sample schema. It opens empty and asks for a file. A file you open or drop there is read by your browser and is not uploaded.
 
-```bash
-gh secret set MIDAS_READ_TOKEN -R Eliz-Titansoft/dbdiagram-local
-```
+Never publish a private schema with the page. The workflow reads no other repository, and it must stay that way.
 
 ## Build
 
@@ -120,7 +118,7 @@ gh secret set MIDAS_READ_TOKEN -R Eliz-Titansoft/dbdiagram-local
 npm run build
 ```
 
-`dist/` is a static page. It cannot read files from disk. It loads `schema.dbml` from beside itself when one is published there, otherwise it opens empty and asks for a file. The dev server is the intended way to run the viewer against a file you are editing.
+`dist/` is a static page. It cannot read files from disk. It loads `schema.dbml` from beside itself when one is put there, otherwise it opens empty and asks for a file. Do this only on a host that is private to you. The dev server is the intended way to run the viewer against a file you are editing.
 
 ## Test
 

@@ -21,7 +21,7 @@ function rank(name: string, term: string): number {
 }
 
 // Finds tables, columns and enum values. Words may be split by spaces or dots, and every
-// word must match: "trades cust" finds trades.customer_id. A column or value may match some
+// word must match: "loans memb" finds loans.member_id. A column or value may match some
 // of the words through its table, but not all of them, or a table would bring every column.
 export function searchSchema(schema: Schema, query: string): Hit[] {
   const terms = query.toLowerCase().split(/[\s.]+/).filter(Boolean)

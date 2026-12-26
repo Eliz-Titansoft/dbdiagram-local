@@ -1,4 +1,4 @@
-// The small schema behind "Try the sample schema" on the empty page.
+// The small schema behind "Try the sample schema" on the empty page: a made-up library.
 // Run `DBML_FILE=path/to/schema.dbml npm run dev` to load a real file, or use Open file.
 
 Table users {
@@ -6,71 +6,69 @@ Table users {
   email varchar [unique]
 }
 
-Table customers {
+Table members {
   id integer [pk, increment]
   name varchar
   created_by integer [ref: > users.id]
 }
 
-Table orders {
+Table books {
   id integer [pk, increment]
-  order_no varchar [unique]
-  customer_id integer [ref: > customers.id]
-  weight_gm decimal
-  status order_status
+  isbn varchar [unique]
+  title varchar
+  created_by integer [ref: > users.id]
+}
+
+Table copies {
+  id integer [pk, increment]
+  book_id integer [ref: > books.id]
+  shelf_code varchar
+}
+
+Table loans {
+  id integer [pk, increment]
+  loan_no varchar [unique]
+  member_id integer [ref: > members.id]
+  copy_id integer [ref: > copies.id]
+  due_on date
+  status loan_status
   created_by integer [ref: > users.id]
   updated_by integer [ref: > users.id]
 
-  Note: 'The finance order. One opening proforma, many price fixes.'
+  Note: 'One copy lent to one member. A loan can be renewed several times.'
 }
 
-Table trade_fixes {
+Table loan_renewals {
   id integer [pk, increment]
-  fix_no varchar [unique]
-  weight_gm decimal
-  price_myr_per_gm decimal
-}
-
-Table order_fix_allocations {
-  id integer [pk, increment]
-  order_id integer [ref: > orders.id]
-  trade_fix_id integer [ref: - trade_fixes.id, unique, note: 'one order per fix']
-  weight_gm decimal
+  loan_id integer [ref: > loans.id]
+  new_due_on date
   created_by integer [ref: > users.id]
 }
 
-Table prepayment_requests {
+Table reservations {
   id integer [pk, increment]
-  request_no varchar [unique, note: 'PI- on a sales order']
-  order_id integer [ref: > orders.id]
-  amount_myr decimal
-  covered_at_raise_myr decimal [null, note: 'set on a top-up']
+  book_id integer [ref: > books.id]
+  member_id integer [ref: > members.id]
+  loan_id integer [ref: - loans.id, unique, null, note: 'set when the reservation becomes a loan']
+}
+
+Table fines {
+  id integer [pk, increment]
+  fine_no varchar [unique, note: 'F- and a number']
+  loan_id integer [ref: > loans.id]
+  amount decimal
   created_by integer [ref: > users.id]
 }
 
-Table invoices {
+Table fine_payments {
   id integer [pk, increment]
-  invoice_no varchar [unique]
-  customer_id integer [ref: > customers.id]
-  amount_myr decimal
-  created_by integer [ref: > users.id]
+  fine_id integer [ref: > fines.id]
+  amount decimal
+  paid_on date
 }
 
-Table invoice_lines {
-  id integer [pk, increment]
-  invoice_id integer [ref: > invoices.id]
-  order_id integer [ref: > orders.id]
-  order_fix_allocation_id integer [ref: - order_fix_allocations.id]
-}
-
-Table prepayment_applications {
-  id integer [pk, increment]
-  prepayment_request_id integer [ref: > prepayment_requests.id]
-  invoice_id integer [ref: > invoices.id]
-  amount_myr decimal
-}
-
-Enum order_status {
+Enum loan_status {
   Active
-  Cancelled
+  Returned
+  Lost
 }

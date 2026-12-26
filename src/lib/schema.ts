@@ -84,7 +84,7 @@ function refEnd(e: { tableName: string; fieldNames: string[]; relation: Relation
 }
 
 // Tables without a TableGroup are grouped by the first word of their name, in the
-// singular: orders, order_fix_allocations and order_excess_settlements then sit together.
+// singular: loans, loan_renewals and loan_notices then sit together.
 function prefixGroup(name: string): string {
   const word = name.split('_')[0]
   if (word.endsWith('ies')) return word.slice(0, -3) + 'y'

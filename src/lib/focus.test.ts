@@ -12,28 +12,28 @@ function parse(source: string): Schema {
 const table = (s: Schema, name: string) => s.tables.find((t) => t.name === name)!
 const names = (side: { table: { name: string } }[]) => side.map((n) => n.table.name)
 
-const trades = parse(`
-Table customers { id int [pk] }
-Table trades { id int [pk]
-  customer_id int
-  supplier_id int }
-Table fixes { id int [pk]
-  trade_id int
+const loans = parse(`
+Table members { id int [pk] }
+Table loans { id int [pk]
+  member_id int
+  guarantor_id int }
+Table renewals { id int [pk]
+  loan_id int
   note text
   replaces_id int }
-Table exports { id int [pk]
-  fix_id int }
-Ref: customers.id < trades.customer_id
-Ref: customers.id < trades.supplier_id
-Ref: trades.id < fixes.trade_id
-Ref: fixes.id < fixes.replaces_id
-Ref: fixes.id < exports.fix_id
+Table notices { id int [pk]
+  renewal_id int }
+Ref: members.id < loans.member_id
+Ref: members.id < loans.guarantor_id
+Ref: loans.id < renewals.loan_id
+Ref: renewals.id < renewals.replaces_id
+Ref: renewals.id < notices.renewal_id
 `)
 
 test('splits the neighbours into parents, children and links to itself', () => {
-  const n = neighboursOf(table(trades, 'fixes'), trades.tables, trades.refs)
-  expect(names(n.parents)).toEqual(['trades'])
-  expect(names(n.children)).toEqual(['exports'])
+  const n = neighboursOf(table(loans, 'renewals'), loans.tables, loans.refs)
+  expect(names(n.parents)).toEqual(['loans'])
+  expect(names(n.children)).toEqual(['notices'])
   expect(n.selfRefs.map((r) => r.to.columns)).toEqual([['replaces_id']])
 })
 
@@ -71,7 +71,7 @@ function expectEndsOnRows(layout: Layout) {
 }
 
 test('links meet the row of their column', () => {
-  const layout = focusLayout(table(trades, 'trades'), trades.tables, trades.refs, false)
+  const layout = focusLayout(table(loans, 'loans'), loans.tables, loans.refs, false)
   expect(layout.edges).toHaveLength(3)
   expectEndsOnRows(layout)
 })

@@ -1,5 +1,4 @@
-/* Tokens follow the Midas frontend palette (warm neutrals, one blue) so the viewer reads as
-   part of the same family. Light is the default; dark follows the OS. */
+/* Colour tokens: warm neutrals and one blue. Light is the default. Dark follows the OS. */
 :root {
   --bg: #f8f7f5;
   --card: #ffffff;
