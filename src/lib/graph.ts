@@ -17,6 +17,11 @@ export interface ViewOptions {
   query: string
 }
 
+export function matchesFilter(table: Table, query: string): boolean {
+  const q = query.trim().toLowerCase()
+  return table.name.toLowerCase().includes(q) || table.columns.some((c) => c.name.toLowerCase().includes(q))
+}
+
 // The tables and refs the diagram shows under the current options. A focus narrows the
 // graph to the focused table and everything within `hops` refs of it, walking the refs
 // that are themselves shown. With one hop only the refs that touch the focused table stay.
@@ -24,8 +29,8 @@ export function visibleGraph(schema: Schema, options: ViewOptions): { tables: Ta
   const refs = schema.refs.filter((r) => !(options.hideAudit && isAuditRef(r)))
   let tables = schema.tables
   if (options.groups) tables = tables.filter((t) => options.groups!.has(t.group))
-  const q = options.query.trim().toLowerCase()
-  if (q) tables = tables.filter((t) => t.name.toLowerCase().includes(q) || t.columns.some((c) => c.name.toLowerCase().includes(q)))
+  const q = options.query.trim()
+  if (q) tables = tables.filter((t) => matchesFilter(t, q))
   if (options.focus) {
     const names = new Set(tables.map((t) => t.name))
     const keep = neighbourhood(options.focus, options.hops, refs.filter((r) => names.has(r.from.table) && names.has(r.to.table)))

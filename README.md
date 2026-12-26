@@ -34,8 +34,10 @@ Without `DBML_FILE` the page opens empty and asks for a file. Use **Open file**,
 
 ## Using the viewer
 
-- **Click** a table, or Tab to it and press Enter, to read its columns, notes, indexes, check constraints and references in the side panel. Links in the panel jump to the related table. Below about 900px the panel opens as a sheet over the diagram.
+- **Click** a table, or Tab to it and press Enter, to read its columns, notes, indexes, check constraints and references in the side panel. Links in the panel jump to the related table. On a card, `PK` is the primary key, `U` is unique and `!` is not null. Hover a column to read the same in words. Below about 900px the panel opens as a sheet over the diagram.
 - **Double-click** a table, Shift+Enter on it, or press **Focus** in the panel, to show only that table and its neighbours. The focused table sits in the middle with its columns and a **focus** badge. The tables it points at are on the left. The tables that reference it are on the right, each with the column that makes the link. Every link starts at the row of its foreign key column. A `↺` beside a column marks a link from the table to itself. **hops** widens the neighbourhood to two or three links, with the other tables shown by name only, and draws the links between them too. The **focus** chip in the header clears it.
+- **Move around**: with a table in focus, one click on another card, or on a table name in the panel, moves the focus there. The browser's Back and Forward retrace the tables you visited. Filters and toggles add no history and stay as they are when you go back, except a filter that would hide the table you move to, which is cleared.
+- **Ctrl+K** searches tables, columns and enum values. Enter focuses on the table that holds the result. Type several words to narrow it: `trades cust` finds `trades.customer_id`.
 - **Keys**: `/` jumps to the filter, `F` or Ctrl+0 fits the diagram, `+` and `-` zoom, Escape closes the panel, then clears the focus.
 - **hide audit links** is on by default. It hides every reference from a `*_by` column to the users table, such as `created_by` and `updated_by`, so the diagram shows the data model and not the audit trail.
 - **keys only** draws each table with only its primary key and `*_id` columns, which keeps a wide schema readable.
@@ -64,6 +66,8 @@ Source layout:
 | `src/lib/checks.ts` | Check constraints made readable |
 | `src/lib/layout.ts` | The ELK layout call and card sizing |
 | `src/lib/focus.ts` | The three-column layout of a one-hop focus |
+| `src/lib/search.ts` | The Ctrl+K search over tables, columns and enum values |
+| `src/components/SearchDialog.vue` | The search box and its results |
 | `src/components/SchemaCanvas.vue` | The SVG drawing, pan and zoom |
 | `src/components/SidePanel.vue` | Table detail |
 | `src/App.vue` | Loading, view state, the header controls |

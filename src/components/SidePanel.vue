@@ -4,7 +4,7 @@ import { readableCheck } from '../lib/checks'
 import { refsOf, relationFrom } from '../lib/graph'
 import type { Schema, Table } from '../lib/schema'
 
-const props = defineProps<{ schema: Schema; table: Table | null; drawer: boolean }>()
+const props = defineProps<{ schema: Schema; table: Table | null; focused: string | null; drawer: boolean }>()
 const emit = defineEmits<{ go: [table: string]; focus: [table: string]; close: [] }>()
 
 const links = computed(() => (props.table ? refsOf(props.schema, props.table.name) : { pointsAt: [], referencedBy: [] }))
@@ -19,7 +19,7 @@ const changesRows = (rule: string) => /^(cascade|set )/.test(rule)
       <header class="panel-head">
         <h2>{{ table.name }}</h2>
         <div class="actions">
-          <button class="btn" title="Show only this table and its neighbours" @click="emit('focus', table.name)">Focus</button>
+          <button v-if="table.name !== focused" class="btn" title="Show only this table and its neighbours" @click="emit('focus', table.name)">Focus</button>
           <button class="btn icon" aria-label="Close table detail" @click="emit('close')">×</button>
         </div>
       </header>
@@ -87,7 +87,7 @@ const changesRows = (rule: string) => /^(cascade|set )/.test(rule)
     </template>
     <template v-else>
       <h2 class="idle-title">Pick a table</h2>
-      <p class="muted">Click a card, or Tab to one and press Enter, to read its columns, notes and references here. Double-click or Shift+Enter focuses on it and its neighbours.</p>
+      <p class="muted">Click a card, or Tab to one and press Enter, to read its columns, notes and references here. Double-click or Shift+Enter focuses on it and its neighbours. With a table in focus, one click moves to another. Ctrl+K searches.</p>
       <details class="enums">
         <summary>Enums ({{ schema.enums.length }})</summary>
         <ul class="list">

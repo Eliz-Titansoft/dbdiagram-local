@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SchemaCanvas from './components/SchemaCanvas.vue'
+import SearchDialog from './components/SearchDialog.vue'
 import SidePanel from './components/SidePanel.vue'
-import { visibleGraph } from './lib/graph'
+import { matchesFilter, visibleGraph } from './lib/graph'
 import { focusLayout } from './lib/focus'
 import { columnRows, layoutGraph, type Layout } from './lib/layout'
 import { parseDbml, type ParseError, type Ref, type Schema, type Table } from './lib/schema'
@@ -23,6 +24,8 @@ const highlightColumn = ref('')
 const hiddenGroups = ref<Set<string>>(new Set())
 const selected = ref<string | null>(null)
 
+const tableNamed = (name: string | null) => schema.value?.tables.find((t) => t.name === name) ?? null
+
 const MAX_FILE_BYTES = 20 * 1024 * 1024
 
 function load(source: string, name: string) {
@@ -35,12 +38,11 @@ function load(source: string, name: string) {
   schema.value = result.schema
   sourceName.value = name
   // A view from the URL may name tables or groups this file does not have.
-  const has = (t: string | null) => t !== null && result.schema.tables.some((x) => x.name === t)
-  if (!has(focus.value)) {
+  if (!tableNamed(focus.value)) {
     focus.value = null
     hops.value = 1
   }
-  if (!has(selected.value)) selected.value = null
+  if (!tableNamed(selected.value)) selected.value = null
   hiddenGroups.value = new Set([...hiddenGroups.value].filter((g) => result.schema.groups.includes(g)))
 }
 
@@ -91,6 +93,7 @@ onMounted(async () => {
   onNarrow()
   narrowQuery.addEventListener('change', onNarrow)
   window.addEventListener('keydown', onKey)
+  window.addEventListener('popstate', onHistory)
   // With no file from the dev server or beside the page, the empty state asks for one
   // rather than drawing a sample that could pass for real data.
   if (!(await loadFromDevServer())) await loadPublished()
@@ -99,6 +102,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   narrowQuery.removeEventListener('change', onNarrow)
   window.removeEventListener('keydown', onKey)
+  window.removeEventListener('popstate', onHistory)
 })
 
 const groups = computed(() => schema.value?.groups ?? [])
@@ -132,7 +136,7 @@ const nothingShown = computed(() => visible.value !== null && visible.value.tabl
 function clearNarrowing() {
   query.value = ''
   hiddenGroups.value = new Set()
-  focus.value = null
+  moveTo(null)
 }
 
 // A focus with one hop has its own layout. With more hops the neighbours show only their
@@ -164,18 +168,35 @@ watch(
 )
 const fitKey = computed(() => (visible.value ? [focus.value, hops.value, ...visible.value.tables.map((t) => t.name).sort()].join(',') : ''))
 
-const selectedTable = computed(() => schema.value?.tables.find((t) => t.name === selected.value) ?? null)
+const selectedTable = computed(() => tableNamed(selected.value))
 const canvas = ref<InstanceType<typeof SchemaCanvas> | null>(null)
 const filterInput = ref<HTMLInputElement | null>(null)
-function select(name: string) {
-  selected.value = name
+const searching = ref(false)
+// With a table in focus, picking another one moves there. In the whole schema it only
+// opens the panel.
+function pick(name: string) {
+  if (focus.value) moveTo(name)
+  else selected.value = name
 }
-function focusOn(name: string) {
+// Moving to a table, or back out to the whole schema, adds a browser history entry.
+let addEntry = false
+function moveTo(name: string | null) {
+  if (name !== focus.value) addEntry = true
   focus.value = name
-  selected.value = name
+  if (name) selected.value = name
+  dropFilterThatHidesFocus()
 }
-function clearFocus() {
-  focus.value = null
+function dropFilterThatHidesFocus() {
+  const table = tableNamed(focus.value)
+  if (table && !matchesFilter(table, query.value)) query.value = ''
+}
+// Back and Forward change the table only. Filters and toggles stay as they are now.
+function onHistory() {
+  const p = new URLSearchParams(location.search)
+  focus.value = tableNamed(p.get('focus'))?.name ?? null
+  selected.value = tableNamed(p.get('sel'))?.name ?? focus.value
+  dropFilterThatHidesFocus()
+  writeUrl()
 }
 // The header and chips sit before the canvas in the tab order; this jumps past them.
 function skipToDiagram() {
@@ -183,14 +204,20 @@ function skipToDiagram() {
   card?.focus()
 }
 
-// Keyboard: Escape backs out one step, slash jumps to the filter, F or Ctrl+0 fits,
-// plus and minus zoom. Typing in a field is left alone.
+// Keyboard: Ctrl+K searches, Escape backs out one step, slash jumps to the filter, F or
+// Ctrl+0 fits, plus and minus zoom. Typing in a field is left alone.
 function onKey(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && schema.value) {
+    e.preventDefault()
+    searching.value = true
+    return
+  }
+  if (searching.value) return
   const typing = (e.target as HTMLElement | null)?.matches('input:not([type=checkbox]), select, textarea')
   if (e.key === 'Escape') {
     if (typing) (e.target as HTMLElement).blur()
     else if (selected.value) selected.value = null
-    else if (focus.value) focus.value = null
+    else if (focus.value) moveTo(null)
     return
   }
   if (typing) return
@@ -217,7 +244,8 @@ function readUrl() {
   query.value = p.get('q') ?? ''
   selected.value = p.get('sel') ?? p.get('focus')
 }
-watch([focus, hops, hideAudit, compact, hiddenGroups, query, selected], () => {
+watch([focus, hops, hideAudit, compact, hiddenGroups, query, selected], writeUrl)
+function writeUrl() {
   const p = new URLSearchParams()
   if (focus.value) p.set('focus', focus.value)
   if (hops.value !== 1) p.set('hops', String(hops.value))
@@ -227,8 +255,11 @@ watch([focus, hops, hideAudit, compact, hiddenGroups, query, selected], () => {
   if (query.value.trim()) p.set('q', query.value.trim())
   if (selected.value && selected.value !== focus.value) p.set('sel', selected.value)
   const qs = p.toString()
-  history.replaceState(null, '', qs ? `?${qs}` : location.pathname)
-})
+  const url = qs ? `?${qs}` : location.pathname
+  if (addEntry) history.pushState(null, '', url)
+  else history.replaceState(null, '', url)
+  addEntry = false
+}
 
 // One line that says what is on screen, read aloud by screen readers as it changes.
 const status = computed(() => {
@@ -261,6 +292,7 @@ const highlightCount = computed(() => {
         </label>
         <template v-if="schema">
           <span class="sep" />
+          <button class="btn" title="Search tables, columns and enum values (Ctrl+K)" @click="searching = true">Search <kbd>Ctrl K</kbd></button>
           <label class="field">
             <span class="sr-only">Filter tables by name or column</span>
             <input ref="filterInput" v-model="query" class="search" placeholder="Filter tables by name or column  /" />
@@ -283,7 +315,7 @@ const highlightCount = computed(() => {
             <option :value="3">3</option>
           </select>
         </label>
-        <button v-if="focus" class="chip" :aria-label="`Clear focus on ${focus}`" @click="clearFocus">focus: {{ focus }} <span aria-hidden="true">×</span></button>
+        <button v-if="focus" class="chip" :aria-label="`Clear focus on ${focus}`" @click="moveTo(null)">focus: {{ focus }} <span aria-hidden="true">×</span></button>
         <button class="btn" title="Fit the diagram to the window (F)" @click="canvas?.fit()">Fit</button>
         <span class="status" aria-live="polite">{{ status }}</span>
       </div>
@@ -324,8 +356,8 @@ const highlightCount = computed(() => {
           :focus-root="focus"
           :highlight-column="highlightColumn"
           :fit-key="fitKey"
-          @select="select"
-          @focus="focusOn"
+          @select="pick"
+          @focus="moveTo"
         />
         <div v-if="nothingShown" class="nothing">
           <p>
@@ -335,7 +367,8 @@ const highlightCount = computed(() => {
           <button class="btn primary" @click="clearNarrowing">Clear filter and show every group</button>
         </div>
       </div>
-      <SidePanel v-if="!isNarrow || selectedTable" :schema="schema" :table="selectedTable" :drawer="isNarrow" @go="select" @focus="focusOn" @close="selected = null" />
+      <!-- The key makes the panel new for each table, so it starts at the top again. -->
+      <SidePanel v-if="!isNarrow || selectedTable" :key="selected ?? ''" :schema="schema" :table="selectedTable" :focused="focus" :drawer="isNarrow" @go="pick" @focus="moveTo" @close="selected = null" />
     </main>
     <main v-else class="main empty">
       <div class="empty-card">
@@ -353,6 +386,7 @@ const highlightCount = computed(() => {
         </p>
       </div>
     </main>
+    <SearchDialog v-if="schema && searching" :schema="schema" @go="moveTo" @close="searching = false" />
   </div>
 </template>
 
@@ -485,6 +519,11 @@ const highlightCount = computed(() => {
   background: var(--card);
   color: var(--fg);
   cursor: pointer;
+}
+kbd {
+  margin-left: 4px;
+  color: var(--muted);
+  font: 11.5px/1 var(--mono);
 }
 .btn:hover {
   background: var(--bg);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { groupColour, relationWords } from '../lib/graph'
 import { HEADER_HEIGHT, ROW_HEIGHT, rowCentre, type CardRow, type Layout } from '../lib/layout'
 import type { Column, Ref, RefEnd, Table } from '../lib/schema'
@@ -86,9 +86,16 @@ function fit() {
   ty.value = (rect.height - h * scale.value) / 2
 }
 let fittedFor = ''
+// The card a key press moved to. Redrawing reorders the cards, which drops keyboard focus.
+let keyedTo = ''
 watch(
   () => props.layout,
   () => {
+    if (keyedTo) {
+      const name = keyedTo
+      keyedTo = ''
+      nextTick(() => svg.value?.querySelector<SVGGElement>(`[data-card="${CSS.escape(name)}"]`)?.focus())
+    }
     if (props.fitKey === fittedFor) return
     fittedFor = props.fitKey
     requestAnimationFrame(fit)
@@ -118,11 +125,22 @@ function typeText(r: CardRow): string {
   const room = ROW_CHARACTERS - r.label.length - 2
   return text.length <= room ? text : `${text.slice(0, Math.max(0, room - 1))}…`
 }
-const cardLabel = (t: Table) => `${t.name}, ${t.group} group, ${t.columns.length} columns. Enter selects, Shift+Enter focuses.`
+const cardLabel = (t: Table) => `${t.name}, ${t.group} group, ${t.columns.length} columns. ${props.focusRoot ? 'Enter moves here.' : 'Enter selects, Shift+Enter focuses.'}`
+const columnWords = (c: Column) => [`${c.name}: ${c.type}`, c.pk ? 'primary key' : '', c.unique ? 'unique' : '', c.notNull && !c.pk ? 'not null' : ''].filter(Boolean).join(', ')
+
+// With a table in focus the first click already moves, and puts another card under the
+// pointer. The second click of a double-click must not move again.
+function onCardClick(e: MouseEvent, name: string) {
+  if (e.detail < 2) emit('select', name)
+}
+function onCardDoubleClick(name: string) {
+  if (!props.focusRoot) emit('focus', name)
+}
 
 function onCardKey(e: KeyboardEvent, name: string) {
   if (e.key !== 'Enter' && e.key !== ' ') return
   e.preventDefault()
+  if (name !== props.focusRoot && (props.focusRoot || e.shiftKey)) keyedTo = name
   if (e.shiftKey) emit('focus', name)
   else emit('select', name)
 }
@@ -181,13 +199,13 @@ function onCardKey(e: KeyboardEvent, name: string) {
           :transform="`translate(${n.x} ${n.y})`"
           class="card"
           :class="{ selected: n.table.name === selected, root: n.table.name === focusRoot }"
-          data-card
+          :data-card="n.table.name"
           tabindex="0"
           role="button"
           :aria-label="cardLabel(n.table)"
           :aria-pressed="n.table.name === selected"
-          @click.stop="emit('select', n.table.name)"
-          @dblclick.stop="emit('focus', n.table.name)"
+          @click.stop="onCardClick($event, n.table.name)"
+          @dblclick.stop="onCardDoubleClick(n.table.name)"
           @keydown="onCardKey($event, n.table.name)"
         >
           <rect :width="n.width" :height="n.height" rx="6" class="card-bg" />
@@ -200,12 +218,13 @@ function onCardKey(e: KeyboardEvent, name: string) {
             <text x="24" y="14" text-anchor="middle" class="badge">focus</text>
           </g>
           <g v-for="(r, i) in n.rows" :key="i">
+            <title v-if="r.column">{{ columnWords(r.column) }}</title>
             <rect v-if="matches(r.label)" :y="rowCentre(i) - ROW_HEIGHT / 2" :width="n.width" :height="ROW_HEIGHT" class="row-hit" />
             <rect v-else-if="r.column && onHoveredLink(n.table.name, r.column.name)" :y="rowCentre(i) - ROW_HEIGHT / 2" :width="n.width" :height="ROW_HEIGHT" class="row-link" />
             <text :x="12" :y="rowCentre(i) + 4" class="col-name" :class="{ pk: r.column?.pk }">
               {{ r.label }}<tspan v-if="r.column && selfRefAt(n.table.name, r.column.name)" class="self">&#160;↺<title>{{ linkTitle(selfRefAt(n.table.name, r.column.name)!) }}</title></tspan>
             </text>
-            <text v-if="r.column" :x="n.width - 12" :y="rowCentre(i) + 4" class="col-type" text-anchor="end">{{ typeText(r) }}<title>{{ r.column.type }}</title></text>
+            <text v-if="r.column" :x="n.width - 12" :y="rowCentre(i) + 4" class="col-type" text-anchor="end">{{ typeText(r) }}</text>
           </g>
         </g>
       </template>
