@@ -15,6 +15,8 @@ export interface ViewOptions {
   hideAudit: boolean
   groups: Set<string> | null
   query: string
+  // Links that stay when audit links are hidden: the ones that changed between two versions.
+  keepRefs?: (ref: Ref) => boolean
 }
 
 export function matchesFilter(table: Table, query: string): boolean {
@@ -26,7 +28,7 @@ export function matchesFilter(table: Table, query: string): boolean {
 // graph to the focused table and everything within `hops` refs of it, walking the refs
 // that are themselves shown. With one hop only the refs that touch the focused table stay.
 export function visibleGraph(schema: Schema, options: ViewOptions): { tables: Table[]; refs: Ref[] } {
-  const refs = schema.refs.filter((r) => !(options.hideAudit && isAuditRef(r)))
+  const refs = schema.refs.filter((r) => !(options.hideAudit && isAuditRef(r)) || options.keepRefs?.(r))
   let tables = schema.tables
   if (options.groups) tables = tables.filter((t) => options.groups!.has(t.group))
   const q = options.query.trim()

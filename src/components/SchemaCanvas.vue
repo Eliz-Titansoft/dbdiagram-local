@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { SIGN, WORD, type ItemChange, type Marks } from '../lib/diff'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { SIGN, WORD, type ChangeKind, type ItemChange, type Marks } from '../lib/diff'
 import { groupColour, relationWords } from '../lib/graph'
-import { HEADER_HEIGHT, ROW_HEIGHT, rowCentre, type CardRow, type Layout } from '../lib/layout'
+import { HEADER_HEIGHT, ROW_HEIGHT, rowCentre, type CardRow, type Layout, type Placed } from '../lib/layout'
 import type { Column, Ref, RefEnd, Table } from '../lib/schema'
 
 const props = defineProps<{
@@ -18,6 +18,9 @@ const props = defineProps<{
   marks: Marks | null
   // Fades the tables and links that did not change.
   fade: boolean
+  // The smallest zoom a fit may pick. Below it the text is too small to read, so the drawing
+  // starts at this zoom and runs off the window.
+  minFit: number
 }>()
 const emit = defineEmits<{ select: [table: string]; focus: [table: string] }>()
 
@@ -28,12 +31,15 @@ const tx = ref(40)
 const ty = ref(40)
 const svg = ref<SVGSVGElement | null>(null)
 const transform = computed(() => `translate(${tx.value} ${ty.value}) scale(${scale.value})`)
+// True after the user zooms or pans. A window resize then leaves the view alone.
+let moved = false
 
 function zoomAt(px: number, py: number, factor: number) {
   const next = Math.min(3, Math.max(0.1, scale.value * factor))
   tx.value = px - ((px - tx.value) * next) / scale.value
   ty.value = py - ((py - ty.value) * next) / scale.value
   scale.value = next
+  moved = true
 }
 function zoomBy(factor: number) {
   if (!svg.value) return
@@ -74,6 +80,7 @@ function onPointerMove(e: PointerEvent) {
   if (!drag) return
   tx.value = drag.tx + (e.clientX - drag.x)
   ty.value = drag.ty + (e.clientY - drag.y)
+  moved = true
 }
 function onPointerUp(e: PointerEvent) {
   pointers.delete(e.pointerId)
@@ -81,14 +88,31 @@ function onPointerUp(e: PointerEvent) {
   if (pointers.size === 0) drag = null
 }
 
-function fit() {
+const MARGIN = 40
+// True when the last fit stopped at the smallest readable zoom and left part of the drawing
+// outside the window.
+let cut = false
+// The Fit button: first to a readable size, then, pressed again, to the whole drawing.
+function fitNext() {
+  fit(cut && !moved)
+}
+function fit(everything = false) {
   if (!props.layout || !svg.value) return
   const rect = svg.value.getBoundingClientRect()
   const w = props.layout.width || 1
   const h = props.layout.height || 1
-  scale.value = Math.min(1, (rect.width - 80) / w, (rect.height - 80) / h)
-  tx.value = (rect.width - w * scale.value) / 2
-  ty.value = (rect.height - h * scale.value) / 2
+  const whole = Math.min(1, (rect.width - 2 * MARGIN) / w, (rect.height - 2 * MARGIN) / h)
+  const s = everything ? whole : Math.max(whole, Math.min(1, props.minFit))
+  cut = s > whole
+  const root = props.layout.nodes.find((n) => n.table.name === props.focusRoot)
+  scale.value = s
+  // A side that fits is centred. A side that does not fit starts at the focused table, or at
+  // the top left corner.
+  if (w * s <= rect.width - 2 * MARGIN) tx.value = (rect.width - w * s) / 2
+  else tx.value = root ? rect.width / 2 - (root.x + root.width / 2) * s : MARGIN
+  if (h * s <= rect.height - 2 * MARGIN) ty.value = (rect.height - h * s) / 2
+  else ty.value = MARGIN - (root?.y ?? 0) * s
+  moved = false
 }
 let fittedFor = ''
 // The card a key press moved to. Redrawing reorders the cards, which drops keyboard focus.
@@ -103,10 +127,16 @@ watch(
     }
     if (props.fitKey === fittedFor) return
     fittedFor = props.fitKey
-    requestAnimationFrame(fit)
+    requestAnimationFrame(() => fit())
   },
 )
-defineExpose({ fit, zoomBy })
+// A panel that opens or a window that changes size leaves the drawing off centre or cut.
+const resized = new ResizeObserver(() => {
+  if (!moved) fit()
+})
+onMounted(() => svg.value && resized.observe(svg.value))
+onBeforeUnmount(() => resized.disconnect())
+defineExpose({ fit: fitNext, zoomBy })
 
 const colour = (t: Table) => groupColour(t.group, props.groups)
 const matches = (label: string) => props.highlightColumn !== '' && label.toLowerCase().includes(props.highlightColumn.toLowerCase())
@@ -119,9 +149,11 @@ const onHoveredLink = (table: string, column: string) =>
   hovered.value !== null && [hovered.value.from, hovered.value.to].some((end) => end.table === table && end.columns.includes(column))
 const selfRefAt = (table: string, column: string) => props.layout?.selfRefs.find((r) => r.to.table === table && r.to.columns[0] === column)
 const tableKind = (t: Table) => props.marks?.tables.get(t.name)?.kind ?? null
+const touched = (t: Table) => tableKind(t) !== null || (props.marks?.enumTables.has(t.name) ?? false)
 const columnMark = (t: Table, r: CardRow) => (r.column ? (props.marks?.columns.get(`${t.name}.${r.column.name}`) ?? null) : null)
 const linkKind = (r: Ref) => props.marks?.links.get(r.id)?.kind ?? null
-const changeWords = (m: ItemChange) => (m.kind === 'changed' ? `Changed: ${m.fields.map((f) => `${f.field} ${f.before || 'none'} → ${f.after || 'none'}`).join(', ')}` : WORD[m.kind])
+const changeWords = (m: ItemChange) =>
+  m.kind !== 'changed' ? WORD[m.kind] : `Changed: ${m.fields.length ? m.fields.map((f) => `${f.field} ${f.before || 'none'} → ${f.after || 'none'}`).join(', ') : m.detail}`
 const nameX = computed(() => (props.marks ? 18 : 12))
 const linkTitle = (r: Ref) =>
   `${linkKind(r) ? `${WORD[linkKind(r)!]}: ` : ''}${r.from.table}.${r.from.columns.join(', ')} to ${r.to.table}.${r.to.columns.join(', ')}: ${relationWords(r)}${r.onDelete ? `, on delete ${r.onDelete}` : ''}`
@@ -138,6 +170,38 @@ function typeText(r: CardRow, mark: ItemChange | null): string {
 }
 const cardLabel = (t: Table) => `${tableKind(t) ? `${WORD[tableKind(t)!]}: ` : ''}${t.name}, ${t.group} group, ${t.columns.length} columns. ${props.focusRoot ? 'Enter moves here.' : 'Enter selects, Shift+Enter focuses.'}`
 const columnWords = (c: Column) => [`${c.name}: ${c.type}`, c.pk ? 'primary key' : '', c.unique ? 'unique' : '', c.notNull && !c.pk ? 'not null' : ''].filter(Boolean).join(', ')
+
+// A card with no rows has room for one large line, so its name stays readable when the
+// whole schema is on screen. The size falls for a long name so the name stays in the card.
+const NAME_ONLY_MAX = 22
+const TWO_LINE_MAX = 17
+const nameOnly = (n: Placed) => n.rows.length === 0 && !tableKind(n.table)
+// A long name breaks at the underscore nearest its middle.
+function nameLines(name: string): string[] {
+  if (name.length <= 20) return [name]
+  const cuts = [...name.matchAll(/_/g)].map((m) => m.index + 1)
+  if (!cuts.length) return [name]
+  const cut = cuts.reduce((best, c) => (Math.abs(c - name.length / 2) < Math.abs(best - name.length / 2) ? c : best))
+  return [name.slice(0, cut), name.slice(cut)]
+}
+function nameSize(n: Placed): number {
+  const lines = nameLines(n.table.name)
+  const room = n.width - (props.marks ? 40 : 24)
+  const longest = Math.max(...lines.map((l) => l.length))
+  return Math.max(11, Math.min(lines.length === 1 ? NAME_ONLY_MAX : TWO_LINE_MAX, room / (longest * 0.62)))
+}
+const nameY = (n: Placed, line: number) => {
+  const lines = nameLines(n.table.name).length
+  const size = nameSize(n)
+  return HEADER_HEIGHT / 2 + size * 0.35 + (line - (lines - 1) / 2) * size * 1.1
+}
+// While two versions are compared, red and green mean removed and added. The group colour
+// then moves from the whole header to a small square.
+const PILL: Record<ChangeKind, { text: string; width: number }> = {
+  added: { text: 'NEW', width: 40 },
+  changed: { text: 'CHANGED', width: 68 },
+  removed: { text: 'REMOVED', width: 70 },
+}
 
 // With a table in focus the first click already moves, and puts another card under the
 // pointer. The second click of a double-click must not move again.
@@ -161,6 +225,7 @@ function onCardKey(e: KeyboardEvent, name: string) {
   <svg
     ref="svg"
     class="canvas"
+    :class="{ comparing: marks !== null }"
     role="group"
     aria-label="Schema diagram"
     @wheel="onWheel"
@@ -209,7 +274,7 @@ function onCardKey(e: KeyboardEvent, name: string) {
           :key="n.table.name"
           :transform="`translate(${n.x} ${n.y})`"
           class="card"
-          :class="[tableKind(n.table), { selected: n.table.name === selected, root: n.table.name === focusRoot, faded: fade && !tableKind(n.table) }]"
+          :class="[tableKind(n.table), { selected: n.table.name === selected, root: n.table.name === focusRoot, faded: fade && !touched(n.table) }]"
           :data-card="n.table.name"
           tabindex="0"
           role="button"
@@ -220,14 +285,25 @@ function onCardKey(e: KeyboardEvent, name: string) {
           @keydown="onCardKey($event, n.table.name)"
         >
           <rect :width="n.width" :height="n.height" rx="6" class="card-bg" />
-          <rect :width="n.width" :height="HEADER_HEIGHT" rx="6" :fill="colour(n.table)" />
-          <rect v-if="n.rows.length" :y="HEADER_HEIGHT - 6" :width="n.width" height="6" :fill="colour(n.table)" />
-          <text :x="12" :y="21" class="card-title">{{ tableKind(n.table) ? `${SIGN[tableKind(n.table)!]} ` : '' }}{{ n.table.name }}</text>
-          <text :x="12" :y="39" class="card-group">{{ n.table.group }}</text>
-          <rect v-if="tableKind(n.table)" y="0" width="5" :height="n.height" class="card-bar" :class="tableKind(n.table)!" />
-          <g v-if="n.table.name === focusRoot" :transform="`translate(${n.width - 60} 12)`">
-            <rect width="48" height="20" rx="10" class="badge-bg" />
-            <text x="24" y="14" text-anchor="middle" class="badge">focus</text>
+          <rect :width="n.width" :height="HEADER_HEIGHT" rx="6" class="head" :fill="colour(n.table)" />
+          <rect v-if="n.rows.length" :y="HEADER_HEIGHT - 6" :width="n.width" height="6" class="head" :fill="colour(n.table)" />
+          <template v-if="nameOnly(n)">
+            <title>{{ n.table.name }}, {{ n.table.group }} group</title>
+            <rect v-if="marks" x="12" :y="HEADER_HEIGHT / 2 - 5" width="10" height="10" rx="2" :fill="colour(n.table)" />
+            <text v-for="(line, i) in nameLines(n.table.name)" :key="i" :x="marks ? 28 : 12" :y="nameY(n, i)" class="card-title" :style="{ fontSize: `${nameSize(n)}px` }">{{ line }}</text>
+          </template>
+          <template v-else>
+            <text :x="12" :y="21" class="card-title">{{ n.table.name }}</text>
+            <rect v-if="marks" x="12" y="30" width="10" height="10" rx="2" :fill="colour(n.table)" />
+            <text :x="marks ? 28 : 12" :y="39" class="card-group">{{ n.table.group }}</text>
+            <g v-if="tableKind(n.table)" :transform="`translate(${n.width - PILL[tableKind(n.table)!].width - 10} 27)`">
+              <rect :width="PILL[tableKind(n.table)!].width" height="16" rx="8" class="kind-bg" :class="tableKind(n.table)!" />
+              <text :x="PILL[tableKind(n.table)!].width / 2" y="11.5" text-anchor="middle" class="kind">{{ PILL[tableKind(n.table)!].text }}</text>
+            </g>
+          </template>
+          <g v-if="n.table.name === focusRoot" :transform="`translate(${n.width - 58} 6)`">
+            <rect width="48" height="18" rx="9" class="badge-bg" />
+            <text x="24" y="13" text-anchor="middle" class="badge">focus</text>
           </g>
           <g v-for="(r, i) in n.rows" :key="i">
             <title v-if="r.column">{{ columnWords(r.column) }}{{ columnMark(n.table, r) ? `. ${changeWords(columnMark(n.table, r)!)}` : '' }}</title>
@@ -295,17 +371,14 @@ function onCardKey(e: KeyboardEvent, name: string) {
   opacity: 0.25;
 }
 .card.faded {
-  opacity: 0.35;
+  opacity: 0.6;
 }
-.card-bar.added,
 .row-sign.added {
   fill: var(--added);
 }
-.card-bar.removed,
 .row-sign.removed {
   fill: var(--removed);
 }
-.card-bar.changed,
 .row-sign.changed {
   fill: var(--changed);
 }
@@ -337,14 +410,29 @@ function onCardKey(e: KeyboardEvent, name: string) {
   stroke: var(--border);
   stroke-width: 1;
 }
+.comparing .card.added .card-bg {
+  stroke: var(--added);
+  stroke-width: 2;
+}
+.comparing .card.removed .card-bg {
+  stroke: var(--removed);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+.comparing .card.changed .card-bg {
+  stroke: var(--changed);
+  stroke-width: 2;
+}
 .card.selected .card-bg,
 .card:focus-visible .card-bg {
   stroke: var(--accent);
   stroke-width: 2.5;
+  stroke-dasharray: none;
 }
 .card.root .card-bg {
   stroke: var(--accent);
   stroke-width: 3.5;
+  stroke-dasharray: none;
 }
 .card-title {
   font: 600 13px/1 var(--mono);
@@ -354,13 +442,42 @@ function onCardKey(e: KeyboardEvent, name: string) {
   font: 500 12px/1 var(--sans);
   fill: #fff;
 }
+.comparing .head {
+  fill: var(--head);
+}
+.comparing .card-title {
+  fill: var(--fg);
+}
+.comparing .card-group {
+  fill: var(--muted);
+}
+.kind-bg.added {
+  fill: var(--added);
+}
+.kind-bg.removed {
+  fill: var(--removed);
+}
+.kind-bg.changed {
+  fill: var(--changed);
+}
+.kind {
+  font: 700 10px/1 var(--sans);
+  fill: var(--card);
+  letter-spacing: 0.05em;
+}
 .badge-bg {
   fill: #fff;
+}
+.comparing .badge-bg {
+  fill: var(--accent);
 }
 .badge {
   font: 600 11px/1 var(--sans);
   fill: var(--accent-fg);
   letter-spacing: 0.02em;
+}
+.comparing .badge {
+  fill: var(--on-accent);
 }
 .col-name {
   font: 12px/1 var(--mono);

@@ -65,7 +65,8 @@ function choose(hit: Hit | undefined) {
         </li>
       </ul>
       <p class="foot" aria-live="polite">
-        <template v-if="!hits.length">Nothing matches "{{ query.trim() }}".</template>
+        <template v-if="!query.trim()">Type a table, column or enum value. Enter opens the table.</template>
+        <template v-else-if="!hits.length">Nothing matches "{{ query.trim() }}".</template>
         <template v-else-if="hits.length > MAX_SHOWN">First {{ MAX_SHOWN }} of {{ hits.length }}. Type more to narrow it.</template>
         <template v-else>{{ hits.length }} found. Enter opens the table.</template>
       </p>

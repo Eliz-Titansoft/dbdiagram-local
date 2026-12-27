@@ -6,7 +6,9 @@ import { SIGN, WORD, type TableChange } from '../lib/diff'
 import { refsOf, relationFrom } from '../lib/graph'
 import type { Schema, Table } from '../lib/schema'
 
-const props = defineProps<{ schema: Schema; table: Table | null; focused: string | null; drawer: boolean; change: TableChange | null }>()
+// `listed` says the list of changes is open beside the diagram. The list already holds this
+// table's changes, so the panel does not repeat them.
+const props = defineProps<{ schema: Schema; table: Table | null; focused: string | null; drawer: boolean; change: TableChange | null; listed: boolean }>()
 const emit = defineEmits<{ go: [table: string]; focus: [table: string]; close: [] }>()
 
 const links = computed(() => (props.table ? refsOf(props.schema, props.table.name) : { pointsAt: [], referencedBy: [] }))
@@ -29,7 +31,8 @@ const changesRows = (rule: string) => /^(cascade|set )/.test(rule)
       <p class="group">group: {{ table.group }}</p>
       <pre v-if="table.note" class="note">{{ table.note }}</pre>
 
-      <section v-if="change" class="changes" :class="change.kind">
+      <p v-if="change && listed" class="changes brief" :class="change.kind">{{ WORD[change.kind] }} since the older version. The list on the left has the detail.</p>
+      <section v-else-if="change" class="changes" :class="change.kind">
         <h3>{{ WORD[change.kind] }} since the older version</h3>
         <TableChanges :change="change" />
       </section>
@@ -97,7 +100,8 @@ const changesRows = (rule: string) => /^(cascade|set )/.test(rule)
     </template>
     <template v-else>
       <h2 class="idle-title">Pick a table</h2>
-      <p class="muted">Click a card, or Tab to one and press Enter, to read its columns, notes and references here. Double-click or Shift+Enter focuses on it and its neighbours. With a table in focus, one click moves to another. Ctrl+K searches.</p>
+      <p class="muted">Click a table to read its columns, notes and links here. Double-click a table to focus on it and its neighbours.</p>
+      <p class="muted">The <strong>?</strong> button in the header lists the keys and the marks.</p>
       <details class="enums">
         <summary>Enums ({{ schema.enums.length }})</summary>
         <ul class="list">
@@ -120,7 +124,7 @@ const changesRows = (rule: string) => /^(cascade|set )/.test(rule)
 .panel.drawer {
   position: fixed;
   inset: auto 0 0 0;
-  max-height: 62vh;
+  max-height: 50vh;
   border-left: 0;
   border-top: 1px solid var(--border);
   border-radius: 12px 12px 0 0;
@@ -196,9 +200,7 @@ h3 {
 }
 .cols td.type {
   width: 27%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .mods {
   display: block;
@@ -227,15 +229,20 @@ h3 {
 .changes {
   margin-top: 12px;
   padding: 2px 12px 10px;
-  border-left: 4px solid var(--changed);
-  border-radius: 0 6px 6px 0;
-  background: var(--bg);
+  border-radius: 6px;
+  background: var(--changed-soft);
 }
 .changes.added {
-  border-left-color: var(--added);
+  background: var(--added-soft);
 }
 .changes.removed {
-  border-left-color: var(--removed);
+  background: var(--removed-soft);
+}
+.changes h3 {
+  color: var(--fg);
+}
+.changes.brief {
+  padding: 8px 12px;
 }
 .changes h3 {
   margin-top: 10px;

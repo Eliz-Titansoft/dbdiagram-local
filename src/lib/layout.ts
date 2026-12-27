@@ -70,7 +70,9 @@ export function linkY(rows: CardRow[], columns: string[]): number {
 
 const elk = new ELK()
 
-export async function layoutGraph(tables: Table[], refs: Ref[], rowsOf: (table: Table) => CardRow[]): Promise<Layout> {
+// `aspect` is the width over the height of the window the drawing goes into. ELK packs the
+// parts of the schema that no link joins towards that shape.
+export async function layoutGraph(tables: Table[], refs: Ref[], rowsOf: (table: Table) => CardRow[], aspect = 1.6): Promise<Layout> {
   const rows = new Map(tables.map((t) => [t.name, rowsOf(t)]))
   const ports = new Map<string, Map<string, ElkPort>>(tables.map((t) => [t.name, new Map()]))
   // ELK keeps a port where it is put, so each link leaves and enters at its own column's row.
@@ -95,6 +97,7 @@ export async function layoutGraph(tables: Table[], refs: Ref[], rowsOf: (table: 
       'elk.spacing.nodeNode': '40',
       'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+      'elk.aspectRatio': String(aspect),
     },
     children: tables.map((t) => ({
       id: t.name,

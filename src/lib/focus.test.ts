@@ -112,3 +112,11 @@ test('a one-hop focus leaves out links between two neighbours, and two hops show
   expect(view(1)).toEqual(['a', 'b'])
   expect(view(2)).toEqual(['a', 'b', 'b'])
 })
+
+test('a link that must stay is drawn when audit links are hidden', () => {
+  const s = parseDbml('Table users { id int [pk] }\nTable t { id int [pk]\n created_by int\n updated_by int }\nRef: users.id < t.created_by\nRef: users.id < t.updated_by\n')
+  if ('errors' in s) throw new Error(s.errors[0].message)
+  const refs = (keepRefs?: (r: { id: string }) => boolean) => visibleGraph(s.schema, { focus: null, hops: 1, hideAudit: true, groups: null, query: '', keepRefs }).refs.map((r) => r.id)
+  expect(refs()).toEqual([])
+  expect(refs((r) => r.id.endsWith('created_by'))).toEqual(['users.id->t.created_by'])
+})

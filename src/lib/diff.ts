@@ -180,12 +180,20 @@ export interface Marks {
   tables: Map<string, TableChange>
   columns: Map<string, ItemChange>
   links: Map<string, ItemChange>
+  // Tables with no change of their own that hold a column of an enum whose values changed.
+  enumTables: Set<string>
 }
+
+// The columns whose type is this enum.
+export function enumUses(schema: Schema, name: string): { table: string; column: string }[] {
+  return schema.tables.flatMap((t) => t.columns.filter((c) => c.type === name).map((c) => ({ table: t.name, column: c.name })))
+}
+export const enumWords = (e: EnumChange) => [...e.added.map((v) => `+${v}`), ...e.removed.map((v) => `−${v}`)].join(', ')
 
 // The new schema with the removed tables, columns and links put back, so the diagram can draw
 // them. A removed column sits after the column it followed in the old file.
 export function mergeSchemas(base: Schema, head: Schema, diff: SchemaDiff): { schema: Schema; marks: Marks } {
-  const marks: Marks = { tables: new Map(), columns: new Map(), links: new Map() }
+  const marks: Marks = { tables: new Map(), columns: new Map(), links: new Map(), enumTables: new Set() }
   for (const t of diff.tables) {
     marks.tables.set(t.name, t)
     for (const c of t.columns) marks.columns.set(`${t.name}.${c.key}`, c)
@@ -207,40 +215,49 @@ export function mergeSchemas(base: Schema, head: Schema, diff: SchemaDiff): { sc
   const names = new Set(head.tables.map((t) => t.name))
   const ids = new Set(head.refs.map((r) => r.id))
   const enums = new Set(head.enums.map((e) => e.name))
-  return {
-    schema: {
-      tables: [...head.tables.map(withRemovedColumns), ...base.tables.filter((t) => !names.has(t.name))],
-      refs: [...head.refs, ...base.refs.filter((r) => !ids.has(r.id))],
-      enums: [...head.enums, ...base.enums.filter((e) => !enums.has(e.name))],
-      groups: [...head.groups, ...base.groups.filter((g) => !head.groups.includes(g))],
-    },
-    marks,
+  const schema: Schema = {
+    tables: [...head.tables.map(withRemovedColumns), ...base.tables.filter((t) => !names.has(t.name))],
+    refs: [...head.refs, ...base.refs.filter((r) => !ids.has(r.id))],
+    enums: [...head.enums, ...base.enums.filter((e) => !enums.has(e.name))],
+    groups: [...head.groups, ...base.groups.filter((g) => !head.groups.includes(g))],
   }
+  // A column keeps its type name when its enum gets or loses a value, so the files show no
+  // change on the column. The diagram marks it, because the values it can hold changed.
+  for (const e of diff.enums) {
+    if (e.kind !== 'changed') continue
+    for (const { table, column } of enumUses(schema, e.name)) {
+      const key = `${table}.${column}`
+      if (marks.columns.has(key)) continue
+      marks.columns.set(key, { kind: 'changed', key: column, name: column, detail: `values of ${e.name}: ${enumWords(e)}`, fields: [], maybeRenamed: null })
+      if (!marks.tables.has(table)) marks.enumTables.add(table)
+    }
+  }
+  return { schema, marks }
 }
 
-// Only what changed: the tables with a change, the links that changed, and the table at the
-// other end of each of those links.
+// Only what changed: the tables with a change, the tables that use a changed enum, the links
+// that changed, and the table at the other end of each of those links.
 export function changedPart(schema: Schema, marks: Marks): Schema {
   const refs = schema.refs.filter((r) => marks.links.has(r.id))
   const ends = new Set(refs.flatMap((r) => [r.from.table, r.to.table]))
-  return { ...schema, tables: schema.tables.filter((t) => marks.tables.has(t.name) || ends.has(t.name)), refs }
+  return { ...schema, tables: schema.tables.filter((t) => marks.tables.has(t.name) || marks.enumTables.has(t.name) || ends.has(t.name)), refs }
 }
 
 // A card in the changes view. A new or removed table shows every column. A changed table shows
 // its changed columns and counts the rest. A table that is only the end of a link shows its name.
 export function changeRows(table: Table, marks: Marks): CardRow[] {
   const change = marks.tables.get(table.name)
-  if (!change) return []
+  if (!change && !marks.enumTables.has(table.name)) return []
   const row = (column: Column): CardRow => ({ label: column.name, column })
-  if (change.kind !== 'changed') return table.columns.map(row)
+  if (change && change.kind !== 'changed') return table.columns.map(row)
   const changed = table.columns.filter((c) => marks.columns.has(`${table.name}.${c.name}`))
   const rest = table.columns.length - changed.length
   const count = (n: number, one: string, many: string) => (n ? [{ label: `${n} ${n === 1 ? one : many} changed`, column: null, aside: true }] : [])
   return [
     ...changed.map(row),
     ...(rest ? [{ label: `… ${rest} unchanged column${rest === 1 ? '' : 's'}`, column: null, aside: true }] : []),
-    ...count(change.indexes.length, 'index', 'indexes'),
-    ...count(change.checks.length, 'check', 'checks'),
+    ...count(change?.indexes.length ?? 0, 'index', 'indexes'),
+    ...count(change?.checks.length ?? 0, 'check', 'checks'),
   ]
 }
 

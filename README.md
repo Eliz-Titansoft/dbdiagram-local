@@ -44,14 +44,17 @@ DBML_FILE=path/to/schema.dbml DBML_BASE=origin/main npm run dev
 $env:DBML_FILE = "path\to\schema.dbml"; $env:DBML_BASE = "origin/main"; npm run dev
 ```
 
-A **Changes** list opens on the left. It has every table, column, index, check, link and enum that was added (`+`), removed (`−`) or changed (`~`, with the old and the new value). **List** in the header hides it.
+A **Changes** list opens on the left. It has every table, column, index, check, link and enum that was added (`+`), removed (`−`) or changed (`~`, with the old and the new value). A bar under the header says how much changed and since which version. **Changes (n)** in that bar hides the list, **Change…** picks another older file and **Stop comparing** ends the compare.
 
 The diagram carries the same marks, in green, red and amber. A removed table, column or link is still drawn, struck through or dashed.
 
 - **Changes only** draws the tables that changed and the links that changed, plus the table at the other end of each of those links. A changed table shows its changed columns and counts the rest. This is the view the page opens on.
 - **Whole schema** draws every table and fades the ones that did not change.
-- Click a table name in the list to focus on it. The focused table shows every column, with the removed ones in their old place and `old → new` on a changed type. The side panel starts with that table's changes.
-- **keys only** never hides a column that changed.
+- Click a table name in the list to focus on it. The focused table shows every column, with the removed ones in their old place and `old → new` on a changed type. The list tints the table you selected. With the list closed, the side panel starts with that table's changes.
+- **Keys only** never hides a column that changed, and **Hide audit links** never hides a link that changed.
+- A column whose enum got or lost a value is marked changed (`~`), and its table is drawn in **Changes only**. The list names the columns that use each changed enum.
+- While comparing, the card headers are neutral and the group colour is a small square, so red and green mean only removed and added.
+- `N` and `P` move to the next and the previous changed table.
 
 - `DBML_BASE` is a branch, a tag or a commit. The viewer runs git in the folder of `DBML_FILE` and reads the file as it was where your branch left the base, the way a pull request compares. It needs no URL and no network, and it never fetches.
 - The new side is the file on disk, so changes you have not committed are included.
@@ -63,19 +66,19 @@ The diagram carries the same marks, in green, red and amber. A removed table, co
 ## Using the viewer
 
 - **Click** a table, or Tab to it and press Enter, to read its columns, notes, indexes, check constraints and references in the side panel. Links in the panel jump to the related table. On a card, `PK` is the primary key, `U` is unique and `!` is not null. Hover a column to read the same in words. Below about 900px the panel opens as a sheet over the diagram.
-- **Double-click** a table, Shift+Enter on it, or press **Focus** in the panel, to show only that table and its neighbours. The focused table sits in the middle with its columns and a **focus** badge. The tables it points at are on the left. The tables that reference it are on the right, each with the column that makes the link. Every link starts at the row of its foreign key column. A `↺` beside a column marks a link from the table to itself. **hops** widens the neighbourhood to two or three links, with the other tables shown by name only, and draws the links between them too. The **focus** chip in the header clears it.
+- **Double-click** a table, Shift+Enter on it, or press **Focus** in the panel, to show only that table and its neighbours. The focused table sits in the middle with its columns and a **focus** badge. The tables it points at are on the left. The tables that reference it are on the right, each with the column that makes the link. Every link starts at the row of its foreign key column. A `↺` beside a column marks a link from the table to itself. **Hops**, shown while a table is in focus, widens the neighbourhood to two or three links, with the other tables shown by name only, and draws the links between them too. The **focus** chip in the header clears it.
 - **Move around**: with a table in focus, one click on another card, or on a table name in the panel, moves the focus there. The browser's Back and Forward retrace the tables you visited. Filters and toggles add no history and stay as they are when you go back, except a filter that would hide the table you move to, which is cleared.
 - **Ctrl+K** searches tables, columns and enum values. Enter focuses on the table that holds the result. Type several words to narrow it: `loans memb` finds `loans.member_id`.
-- **Keys**: `/` jumps to the filter, `F` or Ctrl+0 fits the diagram, `+` and `-` zoom, Escape closes the panel, then clears the focus.
-- **hide audit links** is on by default. It hides every reference from a `*_by` column to the users table, such as `created_by` and `updated_by`, so the diagram shows the data model and not the audit trail.
-- **keys only** draws each table with only its primary key and `*_id` columns, which keeps a wide schema readable.
-- **Filter tables** keeps the tables whose name or column name contains the text. **Highlight column** marks matching columns on every table, which is the quick way to see where a column such as `customer_id` travels.
-- The **group** chips under the header work like mute and solo on a mixer. Click a chip to hide that group, click again to show it. Double-click, or Alt+click, to show only that group; a plain click on another chip then adds it. **All** brings every group back. Groups come from `TableGroup` blocks in the DBML. Without them, tables are grouped by the first word of their name.
-- The focus, hops, audit, keys-only, hidden-group, filter, selected-table and whole-schema settings are kept in the URL, so a link opens the same view for someone else.
+- **Keys**: `/` jumps to the filter, `F` or Ctrl+0 fits the diagram, `+` and `-` zoom, Escape closes the panel, then clears the focus. In the filter, the first Escape empties it. The **?** button, or the `?` key, lists the keys and the marks.
+- **Hide audit links**, in the **View** menu, is on by default. It hides every reference from a `*_by` column to the users table, such as `created_by` and `updated_by`, so the diagram shows the data model and not the audit trail. The line at the bottom of the diagram says how many links it hid, with a **Show** button.
+- **Columns on each table**, in the **View** menu, picks how much each card shows: **All columns**, **Keys only** (the primary key and the `*_id` columns) or **Table names only**. **Auto** shows names only when more than 20 tables are on screen, because every column of every table fits only at a zoom too small to read. A table in focus always shows its columns.
+- **Filter tables** keeps the tables whose name or column name contains the text. **Highlight a column**, in the **View** menu, marks matching columns on every table, which is the quick way to see where a column such as `customer_id` travels.
+- The **group** chips under the header work like mute and solo on a mixer. Click a chip to hide that group, click again to show it. Double-click, or Alt+click, to show only that group; a plain click on another chip then adds it. **All** brings every group back. Groups come from `TableGroup` blocks in the DBML. Without them, tables are grouped by the first word of their name. With more than eight groups the chips sit behind the **Groups** button.
+- The focus, hops, audit, columns, highlight, hidden-group, filter, selected-table and whole-schema settings are kept in the URL, so a link opens the same view for someone else.
 - Links carry crow's-foot ends: a fork on a many end, a bar on a one end, and a circle where the file marks that end optional (`0..1` or `0..*`). So many-to-one is a fork at the child and a bar at the parent, one-to-one has a bar at both ends, many-to-many a fork at both. Hover a link, or read the panel's reference lists, for the same in words. "Zero or one" means the child can have no parent.
 - **Delete rules** follow the cardinality in the same two places when the file gives them. `cascade` and `set null` stand out in the panel, because they change other rows.
 - **Checks** in the panel lists the table's check constraints, then the ones written on a column. Casts that PostgreSQL adds for itself, such as `'Paid'::text`, are left out. Hover a check for the raw text.
-- Scroll or pinch to zoom, drag the background to pan, **Fit** brings the whole layout back into view. The diagram refits only when the set of shown tables, the focus or the hops change, so toggling keys only or audit links keeps your zoom.
+- Scroll or pinch to zoom, drag the background to pan, **Fit** brings the drawing back at a readable size, and a second press fits the whole drawing. The diagram refits when the set of shown tables, the focus or the hops change, and when the window changes size while you have not zoomed or panned. Toggling audit links keeps your zoom.
 
 If the file does not parse, the header shows the line and the message from the DBML parser, and the last good schema stays on screen.
 

@@ -1,10 +1,18 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import TableChanges from './TableChanges.vue'
-import { SIGN, WORD, isEmpty, type ChangeKind, type SchemaDiff, type TableChange } from '../lib/diff'
+import { SIGN, WORD, enumUses, isEmpty, type ChangeKind, type SchemaDiff, type TableChange } from '../lib/diff'
+import type { Schema } from '../lib/schema'
 
-const props = defineProps<{ diff: SchemaDiff; base: string; drawer: boolean }>()
+// `current` is the table selected in the diagram. The list scrolls to it and tints it, so
+// the diagram and the list point at the same change.
+const props = defineProps<{ diff: SchemaDiff; schema: Schema; base: string; current: string | null; drawer: boolean }>()
 const emit = defineEmits<{ go: [table: string]; close: [] }>()
+const list = ref<HTMLElement | null>(null)
+watch(
+  () => props.current,
+  () => nextTick(() => list.value?.querySelector('.table.current')?.scrollIntoView({ block: 'nearest' })),
+)
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : one.endsWith('x') ? 'es' : 's'}`
 // A new or removed table starts closed: every part of it has the same mark.
@@ -17,16 +25,15 @@ const summary = computed(() => [props.diff.tables.length && count(props.diff.tab
 </script>
 
 <template>
-  <aside class="changes" :class="{ drawer }" aria-label="Changes">
+  <aside ref="list" class="changes" :class="{ drawer }" aria-label="Changes">
     <header class="head">
-      <h2>Changes</h2>
+      <h2 id="changes-title" tabindex="-1">Changes</h2>
       <button class="btn icon" aria-label="Close the list of changes" @click="emit('close')">×</button>
     </header>
-    <p class="muted">Compared with <span class="mono">{{ base }}</span></p>
-    <p v-if="isEmpty(diff)" class="none"><strong>No changes.</strong> The two files describe the same schema. If the database changed, write the schema file again.</p>
+    <p class="muted">{{ isEmpty(diff) ? 'None' : summary }} since <span class="mono">{{ base }}</span></p>
+    <p v-if="isEmpty(diff)" class="none">The two files describe the same schema. If the database changed, write the schema file again.</p>
     <template v-else>
-      <p class="summary">{{ summary }} changed</p>
-      <section v-for="t in diff.tables" :key="t.name" class="table" :class="t.kind">
+      <section v-for="t in diff.tables" :key="t.name" class="table" :class="[t.kind, { current: t.name === current }]" :aria-current="t.name === current || undefined">
         <h3>
           <span class="sign" :title="WORD[t.kind]" aria-hidden="true">{{ SIGN[t.kind] }}</span>
           <span class="sr-only">{{ WORD[t.kind] }}: </span>
@@ -50,6 +57,12 @@ const summary = computed(() => [props.diff.tables.length && count(props.diff.tab
               <li v-for="v in e.added" :key="v" class="added"><span class="sign" aria-hidden="true">+</span><span class="sr-only">Added: </span><span class="mono">{{ v }}</span></li>
               <li v-for="v in e.removed" :key="v" class="removed"><span class="sign" aria-hidden="true">−</span><span class="sr-only">Removed: </span><span class="mono gone">{{ v }}</span></li>
             </ul>
+            <p v-if="enumUses(schema, e.name).length" class="uses muted">
+              used by
+              <template v-for="(u, i) in enumUses(schema, e.name)" :key="u.table + u.column">
+                <template v-if="i">, </template><button class="link mono plain" :title="`Focus on ${u.table}`" @click="emit('go', u.table)">{{ u.table }}.{{ u.column }}</button>
+              </template>
+            </p>
             </div>
           </li>
         </ul>
@@ -81,6 +94,7 @@ const summary = computed(() => [props.diff.tables.length && count(props.diff.tab
 h2 {
   margin: 0;
   font: 600 15px/1.3 var(--sans);
+  outline-offset: 4px;
 }
 h3 {
   display: flex;
@@ -93,16 +107,27 @@ h3 {
 p {
   margin: 4px 0;
 }
-.summary {
-  font-weight: 600;
+.uses {
+  margin: 0 0 3px;
+  font-size: 12px;
+}
+.link.plain {
+  font-weight: 400;
 }
 .none {
   margin-top: 12px;
 }
 .table {
-  margin-top: 12px;
-  padding-top: 10px;
+  margin: 0 -16px;
+  padding: 10px 16px;
   border-top: 1px solid var(--border);
+}
+.muted + .table,
+.none + .table {
+  margin-top: 12px;
+}
+.table.current {
+  background: var(--accent-soft);
 }
 ul {
   margin: 0;

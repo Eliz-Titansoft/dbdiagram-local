@@ -129,3 +129,11 @@ test('a changed table shows its changed columns and counts the rest', () => {
   expect(rows.map((r) => r.label)).toEqual(['amount', '… 3 unchanged columns', '1 index changed'])
   expect(changeRows(all.tables.find((t) => t.name === 'parent')!, marks)).toEqual([])
 })
+
+test('a column of an enum that got a value is marked, and its table joins the changes view', () => {
+  const { schema: all, marks } = merged(BASE, BASE.replace('Closed }', 'Closed\n  Held }'))
+  expect(marks.columns.get('t.state')!.detail).toBe('values of status: +Held')
+  expect(marks.enumTables.has('t')).toBe(true)
+  expect(changedPart(all, marks).tables.map((t) => t.name)).toEqual(['t'])
+  expect(changeRows(all.tables.find((t) => t.name === 't')!, marks).map((r) => r.label)).toEqual(['state', '… 3 unchanged columns'])
+})
