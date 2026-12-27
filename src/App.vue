@@ -260,7 +260,7 @@ function dropFilterThatHidesFocus() {
 }
 // Back and Forward change the table only. Filters and toggles stay as they are now.
 function onHistory() {
-  const p = new URLSearchParams(location.search)
+  const p = urlState()
   focus.value = tableNamed(p.get('focus'))?.name ?? null
   selected.value = tableNamed(p.get('sel'))?.name ?? focus.value
   dropFilterThatHidesFocus()
@@ -302,8 +302,13 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+// The view state sits after the # because a browser does not send that part to the server.
+// A link made before this rule has the state after the ? and still opens.
+function urlState() {
+  return new URLSearchParams(location.hash.length > 1 ? location.hash.slice(1) : location.search)
+}
 function readUrl() {
-  const p = new URLSearchParams(location.search)
+  const p = urlState()
   focus.value = p.get('focus')
   hops.value = Number(p.get('hops') ?? 1) || 1
   hideAudit.value = p.get('audit') !== '1'
@@ -325,7 +330,7 @@ function writeUrl() {
   if (query.value.trim()) p.set('q', query.value.trim())
   if (selected.value && selected.value !== focus.value) p.set('sel', selected.value)
   const qs = p.toString()
-  const url = qs ? `?${qs}` : location.pathname
+  const url = qs ? `${location.pathname}#${qs}` : location.pathname
   if (addEntry) history.pushState(null, '', url)
   else history.replaceState(null, '', url)
   addEntry = false
